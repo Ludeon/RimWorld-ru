@@ -49,13 +49,13 @@ CI (`.github/workflows/main.yml`) прогоняет набор Python-пров�
 ./script/test.ps1
 ```
 
-Скрипт проверяет:
+Скрипт запускает проверки из папки `tools/`:
 * дефисы и неразрывные пробелы вокруг тире (`check_dash_format.py`);
 * согласованность значений в макросе `PAWN_gender` (`check_pawn_gender.py`);
 * отсутствие точки в конце `reportString` (`check_report_string_dot.py`);
 * кодировку файлов (UTF-8 с BOM) (`check_utf-8.py`);
 * валидность XML (`check_xml_format.py`);
-* соответствие `Case.txt` содержимому `DefInjected` в `WordInfo` (`wordinfo_case.py`).
+* соответствие содержимого `WordInfo` содержимому перевода (`check_wordinfo.py`).
 
 Скрипт завершается с ненулевым кодом, если хотя бы одна проверка не прошла — так же, как соответствующий job в CI.
 
