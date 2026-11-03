@@ -56,7 +56,6 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("ToolCapacityDef", main_label_pattern),
     EntityPattern("WorldObjectDef", main_label_pattern),
     EntityPattern("XenotypeDef", main_label_pattern),
-    EntityPattern("Keyed", re.compile(r"^(SomeonesRoom|CouplesRoom)$")),    # For CleanRoom
     EntityPattern("Keyed", re.compile(r"^Animal$")),                        # For CommandBedSetOwnerDesc
     EntityPattern("Keyed", re.compile(r"^CaravanLeaderCaravanName$")),      # For GiveToCaravan
     EntityPattern("Keyed", re.compile(r"^AnElectricalConduit$")),           # For ShortCircuit/ShortCircuitStartedFire
