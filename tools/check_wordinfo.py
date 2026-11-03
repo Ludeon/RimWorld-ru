@@ -51,7 +51,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("ThingDef", main_label_pattern),
     EntityPattern("ThingDef", re.compile(r"\.meatLabel$")),
     EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),
-    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.label$")),  # For BiosculpterPod_*Cycle
+    EntityPattern("ThingDef", re.compile(r"\.comps\.CompBiosculpterPod_\w+\.label$")),
     EntityPattern("ThingDef", re.compile(r"\.tools\.\w+\.label$")),  # For combat logs
     EntityPattern("ToolCapacityDef", main_label_pattern),
     EntityPattern("WorldObjectDef", main_label_pattern),
