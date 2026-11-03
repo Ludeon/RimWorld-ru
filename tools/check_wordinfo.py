@@ -48,6 +48,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("SitePartDef", main_label_pattern),
     EntityPattern("SkillDef", main_label_pattern),
     EntityPattern("StyleCategoryDef", main_label_pattern),
+    EntityPattern("TerrainDef", main_label_pattern),
     EntityPattern("ThingDef", main_label_pattern),
     EntityPattern("ThingDef", re.compile(r"\.meatLabel$")),
     EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),
@@ -76,6 +77,7 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("OrderedTakeGroupDef", main_label_pattern),
     EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),
     EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),
+    EntityPattern("TerrainDef", main_label_pattern),
     EntityPattern("ThingDef", re.compile(r"^(?!Filth_|DEV_|Debug_)\w+\.label$")), # main label, excluding implied "Filth_" and debug defs
     EntityPattern("XenotypeDef", main_label_pattern),
     EntityPattern("Keyed", re.compile(r"^Animal$")),
