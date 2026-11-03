@@ -262,7 +262,7 @@ def get_wordinfo_entities(wordinfo_file_path: str, index: int) -> list[EntitiesG
     if not os.path.isfile(wordinfo_file_path):
         return result
 
-    with open(wordinfo_file_path, encoding='utf-8') as f:
+    with open(wordinfo_file_path, encoding='utf-8-sig') as f:
         for line in f.readlines():
             line = line.strip()
 
