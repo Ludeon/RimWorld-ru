@@ -272,7 +272,7 @@ def get_wordinfo_entities(wordinfo_file_path: str, index: int) -> list[EntitiesG
             elif not line:
                 continue
             else:
-                current_group_entities.add(line.split(';')[index].strip())
+                current_group_entities.add(line.split(';')[index].strip().lower())
 
     result.append(EntitiesGroup(current_group_name, current_group_entities))
 
@@ -307,7 +307,7 @@ def collect_entities_from_xml(entityPattern: EntityPattern, xml_file_path: str, 
     tree = ET.parse(xml_file_path)
     for elem in tree.iter():
         if elem.text is not None and is_entity_tag(entityPattern, group, elem.tag):
-            entities.add(elem.text)
+            entities.add(elem.text.lower().strip())  # Like LanguageWorker_Russian.TryLookUp
 
 
 def is_entity_tag(entityPattern: EntityPattern, group: str, def_injected_tag: str) -> bool:
