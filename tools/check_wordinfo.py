@@ -19,7 +19,7 @@ class EntityPattern:
     group: str
     tag_pattern: Pattern[str]
 
-main_label_pattern = re.compile(r"^\w+\.label$")
+main_label_pattern = re.compile(r"^(?!DEV_|Debug_)\w+\.label$") # excluding debug defs
 
 CASE_ENTITY_PATTERNS = [
     EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")),
@@ -31,7 +31,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("FactionDef", re.compile(r"\.(pawnsPlural|pawnSingular|royalFavorLabel|leaderTitle|leaderTitleFemale)$")),
     EntityPattern("GameConditionDef", main_label_pattern),
     EntityPattern("GeneDef", main_label_pattern),
-    EntityPattern("HediffDef", re.compile(r"^\w+\.(label|overrideLabel)$")),
+    EntityPattern("HediffDef", re.compile(r"^(?!DEV_|Debug_)\w+\.(label|overrideLabel)$")),
     EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),
     EntityPattern("IssueDef", main_label_pattern),
     EntityPattern("MapGeneratorDef", main_label_pattern),
@@ -76,7 +76,7 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("OrderedTakeGroupDef", main_label_pattern),
     EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),
     EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),
-    EntityPattern("ThingDef", re.compile(r"^(?!Filth_)\w+\.label$")), # main label, excluding implied "Filth_"
+    EntityPattern("ThingDef", re.compile(r"^(?!Filth_|DEV_|Debug_)\w+\.label$")), # main label, excluding implied "Filth_" and debug defs
     EntityPattern("XenotypeDef", main_label_pattern),
     EntityPattern("Keyed", re.compile(r"^Animal$")),
     EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),
