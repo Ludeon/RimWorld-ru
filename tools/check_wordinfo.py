@@ -62,7 +62,6 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("XenotypeDef", main_label_pattern),
     EntityPattern("Keyed", re.compile(r"^Animal$")),                        # For CommandBedSetOwnerDesc
     EntityPattern("Keyed", re.compile(r"^CaravanLeaderCaravanName$")),      # For GiveToCaravan
-    EntityPattern("Keyed", re.compile(r"^AnElectricalConduit$")),           # For ShortCircuit/ShortCircuitStartedFire
     EntityPattern("Keyed", re.compile(r"^NamedXenogerm$")),                 # For InspectGenesDesc
     EntityPattern("Keyed", re.compile(r"^(GenepackPlural|XenotypeName)$")), # For CannotSaveXenogermTemplate
     EntityPattern("Keyed", re.compile(r"^(Slave|Colonist)$")),              # For RemainX and LetterChildLegalStatus
