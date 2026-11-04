@@ -34,6 +34,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("HediffDef", re.compile(r"^(?!DEV_|Debug_)\w+\.(label|overrideLabel)$")),
     EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),
     EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),    # For RulePackDef Transition_Died/Transition_Downed
+    EntityPattern("HediffDef", re.compile(r"\.tools\.\w+\.label$")),  # For combat logs, like ThingDef tools
     EntityPattern("IssueDef", main_label_pattern),
     EntityPattern("MapGeneratorDef", main_label_pattern),
     EntityPattern("MemeDef", re.compile(r"\.(label|worshipRoomLabel|member)$")),
