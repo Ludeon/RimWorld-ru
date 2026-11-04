@@ -85,15 +85,18 @@
     <li>r_logentry->[SUBJECT_definite] [died] [flavorsuffix].</li>
   -->
   <Transition_DiedInclude.rulePack.rulesStrings>
-    <li>r_logentry(p=1.5)->Из-за [reason] [SUBJECT_definite] [die].</li>
-    <li>r_logentry->[SUBJECT_definite] [die] из-за [reason].</li>
-    <li>r_logentry->[SUBJECT_definite] [die] вследствие [reason].</li>
+    <li>r_logentry(p=1.5)->Из-за [reasonGen] [SUBJECT_definite] [die].</li>
+    <li>r_logentry->[SUBJECT_definite] [die] из-за [reasonGen].</li>
+    <li>r_logentry->[SUBJECT_definite] [die] вследствие [reasonGen].</li>
     <li>r_logentry->[SUBJECT_definite] [die], причиной этому — [reason].</li>
     <li>r_logentry->[SUBJECT_definite] [die].</li>
     <li>r_logentry->[SUBJECT_definite] [die] [flavorsuffix].</li>
     <li>reason->[CULPRITHEDIFF_labelNoun]</li>
     <li>reason->[CULPRITHEDIFF_labelNoun] в [CULPRITHEDIFF_target_label]</li>
     <li>reason->[CULPRITHEDIFF_labelNoun] в [SUBJECT_possessive] [CULPRITHEDIFF_target_label]</li>
+    <li>reasonGen->{lookup: [CULPRITHEDIFF_labelNoun]; Case; 1}</li>
+    <li>reasonGen->{lookup: [CULPRITHEDIFF_labelNoun]; Case; 1} в [CULPRITHEDIFF_target_label]</li>
+    <li>reasonGen->{lookup: [CULPRITHEDIFF_labelNoun]; Case; 1} в [SUBJECT_possessive] [CULPRITHEDIFF_target_label]</li>
   </Transition_DiedInclude.rulePack.rulesStrings>
   
   <!-- EN:
@@ -127,15 +130,18 @@
     <li>collapsedmeta(p=0.5)->[collapsed] [helplessly]</li>
   -->
   <Transition_Downed.rulePack.rulesStrings>
-    <li>r_logentry->Из-за [CULPRITHEDIFF_labelNoun] [SUBJECT_definite] [collapsemeta].</li>
-    <li>r_logentry->Из-за [CULPRITHEDIFF_labelNoun] в [CULPRITHEDIFF_target_label] [SUBJECT_definite] [collapsemeta].</li>
-    <li>r_logentry->[SUBJECT_definite] [collapsemeta] из-за [reason].</li>
-    <li>r_logentry->[SUBJECT_definite] [collapsemeta] вследствие [reason].</li>
+    <li>r_logentry->Из-за {lookup: [CULPRITHEDIFF_labelNoun]; Case; 1} [SUBJECT_definite] [collapsemeta].</li>
+    <li>r_logentry->Из-за {lookup: [CULPRITHEDIFF_labelNoun]; Case; 1} в [CULPRITHEDIFF_target_label] [SUBJECT_definite] [collapsemeta].</li>
+    <li>r_logentry->[SUBJECT_definite] [collapsemeta] из-за [reasonGen].</li>
+    <li>r_logentry->[SUBJECT_definite] [collapsemeta] вследствие [reasonGen].</li>
     <li>r_logentry->[SUBJECT_definite] [collapsemeta], причиной этому — [reason].</li>
     <li>r_logentry(p=0.1)->[SUBJECT_definite] [collapsemeta].</li>
     <li>reason->[CULPRITHEDIFF_labelNoun]</li>
     <li>reason->[CULPRITHEDIFF_labelNoun] в [CULPRITHEDIFF_target_label]</li>
     <li>reason->[CULPRITHEDIFF_labelNoun] в [SUBJECT_possessive] [CULPRITHEDIFF_target_label]</li>
+    <li>reasonGen->{lookup: [CULPRITHEDIFF_labelNoun]; Case; 1}</li>
+    <li>reasonGen->{lookup: [CULPRITHEDIFF_labelNoun]; Case; 1} в [CULPRITHEDIFF_target_label]</li>
+    <li>reasonGen->{lookup: [CULPRITHEDIFF_labelNoun]; Case; 1} в [SUBJECT_possessive] [CULPRITHEDIFF_target_label]</li>
     <li>collapse->падает</li>
     <li>collapse->оседает на землю</li>
     <li>collapse->теряет равновесие</li>
