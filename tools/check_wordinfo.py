@@ -33,6 +33,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("GeneDef", main_label_pattern),
     EntityPattern("HediffDef", re.compile(r"^(?!DEV_|Debug_)\w+\.(label|overrideLabel)$")),
     EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),
+    EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),    # For RulePackDef Transition_Died/Transition_Downed
     EntityPattern("IssueDef", main_label_pattern),
     EntityPattern("MapGeneratorDef", main_label_pattern),
     EntityPattern("MemeDef", re.compile(r"\.(label|worshipRoomLabel|member)$")),
