@@ -73,6 +73,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("Keyed", re.compile(r"^Location$")),                      # For ReleasingEntity, DoWorkAtThing, RopedToThing, UsingVerb, JumpToTargetCustom, 
     EntityPattern("Keyed", re.compile(r"^(AnimalsLower|RelicLower|RelicsLower|ItemsLower|People)$")),   # For ChooseThingsDesc
     EntityPattern("Keyed", re.compile(r"^(Male|Female|All)$")),             # For PreceptDef ApparelDesired_*.description, GameConditionDef PsychicSuppression description/letterText
+    EntityPattern("Keyed", re.compile(r"^(FertilityLower|TemperatureLower|LightLower|FleshConsumption)$")),  # For StatsReport_MultiplierFor
 ]
 
 PLURAL_ENTITY_PATTERNS = [
