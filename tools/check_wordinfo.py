@@ -55,6 +55,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("ThingDef", re.compile(r"\.comps\.CompBiosculpterPod_\w+\.label$")),
     EntityPattern("ThingDef", re.compile(r"\.tools\.\w+\.label$")),  # For combat logs
     EntityPattern("ToolCapacityDef", main_label_pattern),
+    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),
     EntityPattern("WorldObjectDef", main_label_pattern),
     EntityPattern("XenotypeDef", main_label_pattern),
     EntityPattern("Keyed", re.compile(r"^Animal$")),                        # For CommandBedSetOwnerDesc
@@ -79,6 +80,8 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),
     EntityPattern("TerrainDef", main_label_pattern),
     EntityPattern("ThingDef", re.compile(r"^(?!Filth_|DEV_|Debug_)\w+\.label$")), # main label, excluding implied "Filth_" and debug defs
+    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),   # For {CHARGENOUN_plural}
+    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),
     EntityPattern("XenotypeDef", main_label_pattern),
     EntityPattern("Keyed", re.compile(r"^Animal$")),
     EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),
