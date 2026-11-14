@@ -14,26 +14,26 @@ from wordinfo_lib import (
 
 
 def main() -> None:
-    dlcs = [load_dlc_wordinfo(dlc_name) for dlc_name in DLC_DIR_NAMES]
+    dlc_wordinfos = [load_dlc_wordinfo(dlc_name) for dlc_name in DLC_DIR_NAMES]
 
     has_error = False
-    for dlc in dlcs:
-        has_error |= check_wordinfo_files(dlc, dlcs)
+    for dlc_wordinfo in dlc_wordinfos:
+        has_error |= check_wordinfo_files(dlc_wordinfo, dlc_wordinfos)
 
     if has_error:
         sys.exit(1)
 
 
-def check_wordinfo_files(dlc: DlcWordInfo, all_dlcs: list[DlcWordInfo]) -> bool:
-    other_dlcs = [other for other in all_dlcs if other.name != dlc.name]
+def check_wordinfo_files(dlc_wordinfo: DlcWordInfo, all_dlc_wordinfos: list[DlcWordInfo]) -> bool:
+    other_dlc_wordinfos = [other for other in all_dlc_wordinfos if other.dlc_name != dlc_wordinfo.dlc_name]
 
-    print(f"DLC {dlc.name}")
-    print(f"{dlc_plural_path(dlc.name)} vs {dlc_definjected_path(dlc.name)} + {dlc_keyed_path(dlc.name)}")
+    print(f"DLC {dlc_wordinfo.dlc_name}")
+    print(f"{dlc_plural_path(dlc_wordinfo.dlc_name)} vs {dlc_definjected_path(dlc_wordinfo.dlc_name)} + {dlc_keyed_path(dlc_wordinfo.dlc_name)}")
 
-    plural_issues = detect_all_issues("Plural", dlc.plural, [other.plural for other in other_dlcs])
+    plural_issues = detect_all_issues("Plural", dlc_wordinfo.plural, [other.plural for other in other_dlc_wordinfos])
     print_issues(plural_issues)
 
-    case_issues = detect_all_issues("Case", dlc.case, [other.case for other in other_dlcs])
+    case_issues = detect_all_issues("Case", dlc_wordinfo.case, [other.case for other in other_dlc_wordinfos])
     print_issues(case_issues)
 
     errors_count = 0

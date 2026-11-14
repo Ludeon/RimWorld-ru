@@ -130,7 +130,7 @@ class WordInfoCollection:
 
 @dataclass
 class DlcWordInfo:
-    name: str
+    dlc_name: str
     plural: WordInfoCollection
     case: WordInfoCollection
 
@@ -150,7 +150,7 @@ def load_dlc_wordinfo(dlc_name: str) -> DlcWordInfo:
     case_required_groups = merge(case_required_xml_groups, case_required_plural_groups)
 
     return DlcWordInfo(
-        name=dlc_name,
+        dlc_name=dlc_name,
         plural=WordInfoCollection(dlc_name, plural_actual_groups, plural_required_groups),
         case=WordInfoCollection(dlc_name, case_actual_groups, case_required_groups),
     )
@@ -494,8 +494,8 @@ class WordInfoContext:
 def load_context() -> WordInfoContext:
     """Данные всех DLC. Пути относительные — запускать из корня репозитория."""
     return WordInfoContext(
-        dlcs={name: load_dlc_wordinfo(name) for name in DLC_DIR_NAMES},
-        plural_records={name: read_wordinfo_records(dlc_plural_path(name)) for name in DLC_DIR_NAMES},
+        dlcs={dlc_name: load_dlc_wordinfo(dlc_name) for dlc_name in DLC_DIR_NAMES},
+        plural_records={dlc_name: read_wordinfo_records(dlc_plural_path(dlc_name)) for dlc_name in DLC_DIR_NAMES},
     )
 
 
@@ -511,8 +511,8 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, ctx: Wor
     case_required = any(is_entity_tag(p, group, tag) for p in CASE_ENTITY_PATTERNS)
     plural_required = any(is_entity_tag(p, group, tag) for p in PLURAL_ENTITY_PATTERNS)
 
-    case_req = _requirement(COLLECTION_CASE, entity, case_required, dlc, [(d.name, d.case) for d in ctx.dlcs.values()])
-    plural_req = _requirement(COLLECTION_PLURAL, entity, plural_required, dlc, [(d.name, d.plural) for d in ctx.dlcs.values()])
+    case_req = _requirement(COLLECTION_CASE, entity, case_required, dlc, [(d.dlc_name, d.case) for d in ctx.dlcs.values()])
+    plural_req = _requirement(COLLECTION_PLURAL, entity, plural_required, dlc, [(d.dlc_name, d.plural) for d in ctx.dlcs.values()])
     result = [case_req, plural_req]
 
     if plural_required:
@@ -522,7 +522,7 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, ctx: Wor
             first = plural_req.matches[0]
             record = next(r for r in ctx.plural_records[first.dlc] if r.group == first.group and r.key == first.key)
             plural_form = record.forms[1].lower()   # Like get_wordinfo_entities(plural, index=1)
-            result.append(_requirement(COLLECTION_CASE_PLURAL, plural_form, True, dlc, [(d.name, d.case) for d in ctx.dlcs.values()]))
+            result.append(_requirement(COLLECTION_CASE_PLURAL, plural_form, True, dlc, [(d.dlc_name, d.case) for d in ctx.dlcs.values()]))
 
     return result
 
