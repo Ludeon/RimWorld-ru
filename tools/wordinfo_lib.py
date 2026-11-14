@@ -7,11 +7,12 @@ from collections.abc import Iterator
 import os
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+import xml.parsers.expat
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from re import Pattern
-from helpers import get_xml_file_paths
+from helpers import get_xml_file_paths, DLC_DIR_NAMES
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -318,3 +319,224 @@ def dlc_definjected_path(dlc_name: str) -> str:
 
 def dlc_keyed_path(dlc_name: str) -> str:
     return os.path.join(dlc_name, 'Keyed')
+
+
+# ---------------------------------------------------------------------------
+# Полные записи словаря
+# ---------------------------------------------------------------------------
+
+class WordInfoError(Exception):
+    """Ошибка с понятным переводчику текстом."""
+
+
+@dataclass
+class WordInfoRecord:
+    group: str
+    key: str            # forms[0] в нижнем регистре, как в LanguageWordInfo
+    forms: list[str]
+    line_no: int        # с 1
+
+
+def read_wordinfo_records(wordinfo_file_path: str) -> list[WordInfoRecord]:
+    """Все записи словаря с группой, формами и номером строки. Нет файла — пустой список."""
+    result = []
+    current_group_name = UNDEFINED_GROUP_NAME
+
+    if not os.path.isfile(wordinfo_file_path):
+        return result
+
+    with open(wordinfo_file_path, encoding='utf-8-sig') as f:
+        for line_no, line in enumerate(f.readlines(), start=1):
+            line = line.strip()
+
+            if line.startswith(GROUP_HEADER_PREFIX):
+                current_group_name = line.removeprefix(GROUP_HEADER_PREFIX)
+            elif line:
+                forms = [form.strip() for form in line.split(';')]
+                result.append(WordInfoRecord(current_group_name, forms[0].lower(), forms, line_no))
+
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Поиск сущности по файлу и строке
+# ---------------------------------------------------------------------------
+
+@dataclass
+class LocatedEntity:
+    dlc: str
+    group: str          # тип дефа или "Keyed"
+    tag: str
+    value: str | None   # None — списковое поле (<li>), сущностью быть не может
+    file: str           # путь относительно корня репозитория
+    line: int
+
+
+def locate_entity(path: str, line: int) -> LocatedEntity:
+    rel_path = _repo_relative_path(path)
+    dlc, group = _dlc_and_group_from_path(rel_path)
+    tag, value = _element_at_line(REPO_ROOT / rel_path, line)
+    return LocatedEntity(dlc, group, tag, value, rel_path, line)
+
+
+def _repo_relative_path(path: str) -> str:
+    abs_path = os.path.abspath(path if os.path.isabs(path) else REPO_ROOT / path)
+    root = str(REPO_ROOT)
+    if os.path.normcase(os.path.commonpath([abs_path, root])) != os.path.normcase(root):
+        raise WordInfoError(f"Файл не из репозитория локализации: {path}")
+    if not os.path.isfile(abs_path):
+        raise WordInfoError(f"Файл не найден: {path}")
+    return os.path.relpath(abs_path, root)
+
+
+def _dlc_and_group_from_path(rel_path: str) -> tuple[str, str]:
+    parts = Path(rel_path).parts
+    dlc_by_name = {name.lower(): name for name in DLC_DIR_NAMES}
+    dlc = dlc_by_name.get(parts[0].lower()) if parts else None
+    if dlc is not None and parts[-1].lower().endswith('.xml'):
+        if len(parts) >= 4 and parts[1].lower() == 'definjected':
+            return dlc, parts[2]
+        if len(parts) >= 3 and parts[1].lower() == 'keyed':
+            return dlc, "Keyed"
+    raise WordInfoError(f"Файл не из <DLC>/DefInjected/<Тип>/ или <DLC>/Keyed/: {rel_path}")
+
+
+def _element_at_line(abs_path: Path, line: int) -> tuple[str, str | None]:
+    """Тег и текст прямого потомка корня, внутрь которого попадает строка line."""
+    parser = xml.parsers.expat.ParserCreate()
+    depth = 0
+    current = None      # [tag, start_line, text_parts, has_children]
+    found = None
+
+    def start(tag, _attrs):
+        nonlocal depth, current
+        depth += 1
+        if depth == 2:
+            current = [tag, parser.CurrentLineNumber, [], False]
+        elif depth > 2 and current is not None:
+            current[3] = True
+
+    def end(_tag):
+        nonlocal depth, current, found
+        if depth == 2 and current is not None:
+            tag, start_line, text_parts, has_children = current
+            if found is None and start_line <= line <= parser.CurrentLineNumber:
+                found = (tag, None if has_children and not ''.join(text_parts).strip() else ''.join(text_parts))
+            current = None
+        depth -= 1
+
+    def chars(data):
+        # Текст до первого дочернего элемента — как elem.text в ElementTree
+        if depth == 2 and current is not None and not current[3]:
+            current[2].append(data)
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = chars
+
+    try:
+        with open(abs_path, 'rb') as f:
+            parser.ParseFile(f)
+    except xml.parsers.expat.ExpatError as e:
+        raise WordInfoError(f"Не удалось разобрать XML {abs_path}: {e}")
+
+    if found is None:
+        raise WordInfoError(f"На строке {line} нет тега. Поставьте курсор на строку с тегом.")
+    return found
+
+
+# ---------------------------------------------------------------------------
+# Требования к одной сущности
+# ---------------------------------------------------------------------------
+
+class Status(Enum):
+    NOT_REQUIRED = "NOT_REQUIRED"
+    OK = "OK"                   # есть совпадение в своей DLC
+    OTHER_DLC = "OTHER_DLC"     # совпадения только в других DLC (WARNING CI)
+    MISSING = "MISSING"         # совпадений нет (ERROR CI)
+    PENDING = "PENDING"         # форма мн. ч. неизвестна, пока нет записи Plural
+    NOT_ENTITY = "NOT_ENTITY"   # списковое поле
+
+
+COLLECTION_CASE = "Case"
+COLLECTION_PLURAL = "Plural"
+COLLECTION_CASE_PLURAL = "Case (мн. ч.)"
+
+
+@dataclass
+class Match:
+    dlc: str
+    group: str
+    key: str
+    exact: bool     # False — совпадение только по префиксу
+
+
+@dataclass
+class Requirement:
+    collection: str
+    entity: str | None
+    required: bool
+    status: Status
+    matches: list[Match] = field(default_factory=list)
+
+
+@dataclass
+class WordInfoContext:
+    dlcs: dict[str, DlcWordInfo]
+    plural_records: dict[str, list[WordInfoRecord]]
+
+
+def load_context() -> WordInfoContext:
+    """Данные всех DLC. Пути относительные — запускать из корня репозитория."""
+    return WordInfoContext(
+        dlcs={name: load_dlc_wordinfo(name) for name in DLC_DIR_NAMES},
+        plural_records={name: read_wordinfo_records(dlc_plural_path(name)) for name in DLC_DIR_NAMES},
+    )
+
+
+def requirements_for(dlc: str, group: str, tag: str, value: str | None, ctx: WordInfoContext | None = None) -> list[Requirement]:
+    if value is None:
+        return [Requirement(collection="—", entity=None, required=False, status=Status.NOT_ENTITY)]
+
+    if ctx is None:
+        ctx = load_context()
+
+    entity = value.lower().strip()  # Like collect_entities_from_xml
+
+    case_required = any(is_entity_tag(p, group, tag) for p in CASE_ENTITY_PATTERNS)
+    plural_required = any(is_entity_tag(p, group, tag) for p in PLURAL_ENTITY_PATTERNS)
+
+    case_req = _requirement(COLLECTION_CASE, entity, case_required, dlc, [(d.name, d.case) for d in ctx.dlcs.values()])
+    plural_req = _requirement(COLLECTION_PLURAL, entity, plural_required, dlc, [(d.name, d.plural) for d in ctx.dlcs.values()])
+    result = [case_req, plural_req]
+
+    if plural_required:
+        if not plural_req.matches:
+            result.append(Requirement(COLLECTION_CASE_PLURAL, entity=None, required=True, status=Status.PENDING))
+        else:
+            first = plural_req.matches[0]
+            record = next(r for r in ctx.plural_records[first.dlc] if r.group == first.group and r.key == first.key)
+            plural_form = record.forms[1].lower()   # Like get_wordinfo_entities(plural, index=1)
+            result.append(_requirement(COLLECTION_CASE_PLURAL, plural_form, True, dlc, [(d.name, d.case) for d in ctx.dlcs.values()]))
+
+    return result
+
+
+def _requirement(collection: str, entity: str, required: bool, own_dlc: str, collections: list[tuple[str, WordInfoCollection]]) -> Requirement:
+    matches = []
+    for dlc_name, wordinfo in collections:
+        for actual_group in wordinfo.actual_groups:
+            key = find_actual_match(actual_entities=actual_group.entities, required_entity=entity)
+            if key is not None:
+                matches.append(Match(dlc_name, actual_group.name, key, exact=(key == entity)))
+
+    if not required:
+        status = Status.NOT_REQUIRED
+    elif any(m.dlc == own_dlc for m in matches):
+        status = Status.OK
+    elif matches:
+        status = Status.OTHER_DLC
+    else:
+        status = Status.MISSING
+
+    return Requirement(collection, entity, required, status, matches)
