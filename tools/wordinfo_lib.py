@@ -102,10 +102,39 @@ PLURAL_ENTITY_PATTERNS = [
 ]
 
 
+class Collection(Enum):
+    Case = "Case"
+    Plural = "Plural"
+
+
 @dataclass
-class EntitiesGroup:
-    name: str
-    entities: set[str]
+class EntityRecord:
+    dlc: str
+    collection: Collection
+    group: str
+    key: str
+
+
+@dataclass
+class WordInfoRecord:
+    dlc: str
+    collection: Collection
+    group: str
+    key: str            # forms[0] в нижнем регистре, как в LanguageWordInfo
+    forms: list[str]
+    line_no: int        # с 1
+
+
+@dataclass
+class CollectionMatching:
+    entities: list[EntityRecord]
+    wordInfos: list[WordInfoRecord]
+
+
+@dataclass
+class DlcCollectionMatching:
+    plural: CollectionMatching
+    case: CollectionMatching
 
 
 class Severity(Enum):
@@ -121,42 +150,25 @@ class Issue:
     message: str
 
 
-@dataclass
-class WordInfoCollection:
-    dlc_name: str
-    actual_groups: list[EntitiesGroup]
-    required_groups: list[EntitiesGroup]
-
-
-@dataclass
-class DlcWordInfo:
-    dlc_name: str
-    plural: WordInfoCollection
-    case: WordInfoCollection
-
-
-def load_dlc_wordinfo(dlc_name: str) -> DlcWordInfo:
-    case_path = dlc_case_path(dlc_name)
+def load_dlc_wordinfo(dlc_name: str) -> DlcCollectionMatching:
     plural_path = dlc_plural_path(dlc_name)
-    definjected_path = dlc_definjected_path(dlc_name)
-    keyed_path = dlc_keyed_path(dlc_name)
 
-    plural_actual_groups = get_wordinfo_entities(plural_path, index = 0)
-    plural_required_groups = get_xml_entities(PLURAL_ENTITY_PATTERNS, definjected_path, keyed_path)
+    plural_actual_groups = read_wordinfo_records(dlc_name, Collection.Plural)
+    plural_required_groups = get_xml_entities(dlc_name, Collection.Plural)
 
-    case_actual_groups = get_wordinfo_entities(case_path, index = 0)
-    case_required_xml_groups = get_xml_entities(CASE_ENTITY_PATTERNS, definjected_path, keyed_path)
-    case_required_plural_groups = get_wordinfo_entities(plural_path, index = 1)
+    case_actual_groups = read_wordinfo_records(dlc_name, Collection.Case)
+    case_required_xml_groups = get_xml_entities(dlc_name, Collection.Case)
+    case_required_plural_groups = get_file_wordinfo(plural_path, index = 1)
     case_required_groups = merge(case_required_xml_groups, case_required_plural_groups)
 
-    return DlcWordInfo(
-        dlc_name=dlc_name,
-        plural=WordInfoCollection(dlc_name, plural_actual_groups, plural_required_groups),
-        case=WordInfoCollection(dlc_name, case_actual_groups, case_required_groups),
+    return DlcCollectionMatching(
+        dlc=dlc_name,
+        plural=CollectionMatching(plural_actual_groups, plural_required_groups),
+        case=CollectionMatching(case_actual_groups, case_required_groups),
     )
 
 
-def detect_all_issues(wordinfo_collection_name: str, collection: WordInfoCollection, other_dlc_collections: list[WordInfoCollection]) -> list[Issue]:
+def detect_all_issues(wordinfo_collection_name: str, collection: CollectionMatching, other_dlc_collections: list[CollectionMatching]) -> list[Issue]:
     issues = list()
     actual_groups = collection.actual_groups
     required_groups = collection.required_groups
@@ -205,18 +217,18 @@ def detect_all_issues(wordinfo_collection_name: str, collection: WordInfoCollect
     return issues
 
 
-def find_required_matches_in_other_dlcs(actual_entity: str, other_dlc_collections: list[WordInfoCollection]) -> list[str]:
+def find_required_matches_in_other_dlcs(actual_entity: str, other_dlc_collections: list[CollectionMatching]) -> list[str]:
     matches = list()
     for other in other_dlc_collections:
         for required_group in other.required_groups:
             for required_entity in required_group.entities:
                 if is_match(actual_entity, required_entity):
-                    matches.append(f"'{required_entity}' ({required_group.name}, {other.dlc_name})")
+                    matches.append(f"'{required_entity}' ({required_group.name}, {other.dlc})")
 
     return matches
 
 
-def find_actual_matches_in_other_dlcs(required_entity: str, other_dlc_collections: list[WordInfoCollection]) -> list[tuple[str, bool]]:
+def find_actual_matches_in_other_dlcs(required_entity: str, other_dlc_collections: list[CollectionMatching]) -> list[tuple[str, bool]]:
     """Returns matches with flags whether the matching actual entity is also required in its own DLC"""
     matches = list()
     for other in other_dlc_collections:
@@ -224,33 +236,30 @@ def find_actual_matches_in_other_dlcs(required_entity: str, other_dlc_collection
             matching_actual_entity = find_actual_match(required_entity=required_entity, actual_entities=actual_group.entities)
             if matching_actual_entity != None:
                 is_required_in_own_dlc = any(is_match(matching_actual_entity, entity) for group in other.required_groups for entity in group.entities)
-                matches.append((f"'{matching_actual_entity}' ({actual_group.name}, {other.dlc_name})", is_required_in_own_dlc))
+                matches.append((f"'{matching_actual_entity}' ({actual_group.name}, {other.dlc})", is_required_in_own_dlc))
 
     return matches
 
 
-def get_wordinfo_entities(wordinfo_file_path: str, index: int) -> list[EntitiesGroup]:
+def read_wordinfo_records(dlc: str, collection: Collection) -> list[WordInfoRecord]:
+    """Все записи словаря с группой, формами и номером строки. Нет файла — пустой список."""
     result = []
-    current_group_name = UNDEFINED_GROUP_NAME
-    current_group_entities = set()
+    current_group = UNDEFINED_GROUP_NAME
+
+    wordinfo_file_path = dlc_wordinfo_filepath(dlc, collection)
 
     if not os.path.isfile(wordinfo_file_path):
         return result
 
     with open(wordinfo_file_path, encoding='utf-8-sig') as f:
-        for line in f.readlines():
+        for line_no, line in enumerate(f.readlines(), start=1):
             line = line.strip()
 
-            if(line.startswith(GROUP_HEADER_PREFIX)):
-                result.append(EntitiesGroup(current_group_name, current_group_entities))
-                current_group_entities = set()
-                current_group_name = line.removeprefix(GROUP_HEADER_PREFIX)
-            elif not line:
-                continue
-            else:
-                current_group_entities.add(line.split(';')[index].strip().lower())
-
-    result.append(EntitiesGroup(current_group_name, current_group_entities))
+            if line.startswith(GROUP_HEADER_PREFIX):
+                current_group = line.removeprefix(GROUP_HEADER_PREFIX)
+            elif line:
+                forms = [form.strip() for form in line.split(';')]
+                result.append(WordInfoRecord(dlc, collection, current_group, forms[0].lower(), forms, line_no))
 
     return result
 
@@ -265,25 +274,24 @@ def merge(groups_left: list[EntitiesGroup], groups_right: list[EntitiesGroup]) -
     return list(merged.values())
 
 
-def get_xml_entities(entityPatterns: list[EntityPattern], definjected_folder: str, keyed_folder: str) -> list[EntitiesGroup]:
-    entity_groups = dict[str, EntitiesGroup]()
+def get_xml_entities(dlc: str, collection: Collection) -> list[EntityRecord]:
+    entities = []
+    entityPatterns = get_collection_patterns(collection)
 
     for entityPattern in entityPatterns:
-        folder = keyed_folder if entityPattern.group == "Keyed" else os.path.join(definjected_folder, entityPattern.group)
-
-        group = entity_groups.setdefault(entityPattern.group, EntitiesGroup(name=entityPattern.group, entities=set()))
+        folder = os.path.join(dlc, 'Keyed') if entityPattern.group == "Keyed" else os.path.join(dlc, 'DefInjected', entityPattern.group)
 
         for xml_file in get_xml_file_paths(folder):
-            collect_entities_from_xml(entityPattern, xml_file, group.name, group.entities)
+            append_entities_from_xml(entities, entityPattern, xml_file, dlc, collection, entityPattern.group)
 
-    return list(entity_groups.values())
+    return list(entities.values())
 
 
-def collect_entities_from_xml(entityPattern: EntityPattern, xml_file_path: str, group: str, entities: set[str]):
+def append_entities_from_xml(entities: list[EntityRecord], entityPattern: EntityPattern, xml_file_path: str, dlc: str, collection: Collection, group: str):
     tree = ET.parse(xml_file_path)
     for elem in tree.iter():
         if elem.text is not None and is_entity_tag(entityPattern, group, elem.tag):
-            entities.add(elem.text.lower().strip())  # Like LanguageWorker_Russian.TryLookUp
+            entities.append(EntityRecord(dlc, collection, group, elem.text.lower().strip()))  # Like LanguageWorker_Russian.TryLookUp
 
 
 def is_entity_tag(entityPattern: EntityPattern, group: str, def_injected_tag: str) -> bool:
@@ -310,6 +318,20 @@ def get_lookup_candidates(required_entity: str) -> Iterator[str]:
         num = required_entity.rfind(' ', 0, num)
 
 
+def get_collection_patterns(collection: Collection):
+    if(collection == Collection.Case):
+        return CASE_ENTITY_PATTERNS
+    elif(collection == Collection.Plural):
+        return PLURAL_ENTITY_PATTERNS
+
+
+def dlc_wordinfo_filepath(dlc_name: str, collection: Collection):
+    if(collection == Collection.Case):
+        return dlc_case_path(dlc_name)
+    elif(collection == Collection.Plural):
+        return dlc_plural_path(dlc_name)
+
+
 def dlc_case_path(dlc_name: str) -> str:
     return os.path.join(dlc_name, 'WordInfo', 'Case.txt')
 
@@ -332,35 +354,6 @@ def dlc_keyed_path(dlc_name: str) -> str:
 
 class WordInfoError(Exception):
     """Ошибка с понятным переводчику текстом."""
-
-
-@dataclass
-class WordInfoRecord:
-    group: str
-    key: str            # forms[0] в нижнем регистре, как в LanguageWordInfo
-    forms: list[str]
-    line_no: int        # с 1
-
-
-def read_wordinfo_records(wordinfo_file_path: str) -> list[WordInfoRecord]:
-    """Все записи словаря с группой, формами и номером строки. Нет файла — пустой список."""
-    result = []
-    current_group_name = UNDEFINED_GROUP_NAME
-
-    if not os.path.isfile(wordinfo_file_path):
-        return result
-
-    with open(wordinfo_file_path, encoding='utf-8-sig') as f:
-        for line_no, line in enumerate(f.readlines(), start=1):
-            line = line.strip()
-
-            if line.startswith(GROUP_HEADER_PREFIX):
-                current_group_name = line.removeprefix(GROUP_HEADER_PREFIX)
-            elif line:
-                forms = [form.strip() for form in line.split(';')]
-                result.append(WordInfoRecord(current_group_name, forms[0].lower(), forms, line_no))
-
-    return result
 
 
 # ---------------------------------------------------------------------------
@@ -487,7 +480,7 @@ class Requirement:
 
 @dataclass
 class WordInfoContext:
-    dlcs: dict[str, DlcWordInfo]
+    dlcs: dict[str, DlcCollectionMatching]
     plural_records: dict[str, list[WordInfoRecord]]
 
 
@@ -511,8 +504,8 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, ctx: Wor
     case_required = any(is_entity_tag(p, group, tag) for p in CASE_ENTITY_PATTERNS)
     plural_required = any(is_entity_tag(p, group, tag) for p in PLURAL_ENTITY_PATTERNS)
 
-    case_req = _requirement(COLLECTION_CASE, entity, case_required, dlc, [(d.dlc_name, d.case) for d in ctx.dlcs.values()])
-    plural_req = _requirement(COLLECTION_PLURAL, entity, plural_required, dlc, [(d.dlc_name, d.plural) for d in ctx.dlcs.values()])
+    case_req = _requirement(COLLECTION_CASE, entity, case_required, dlc, [(d.dlc, d.case) for d in ctx.dlcs.values()])
+    plural_req = _requirement(COLLECTION_PLURAL, entity, plural_required, dlc, [(d.dlc, d.plural) for d in ctx.dlcs.values()])
     result = [case_req, plural_req]
 
     if plural_required:
@@ -522,12 +515,12 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, ctx: Wor
             first = plural_req.matches[0]
             record = next(r for r in ctx.plural_records[first.dlc] if r.group == first.group and r.key == first.key)
             plural_form = record.forms[1].lower()   # Like get_wordinfo_entities(plural, index=1)
-            result.append(_requirement(COLLECTION_CASE_PLURAL, plural_form, True, dlc, [(d.dlc_name, d.case) for d in ctx.dlcs.values()]))
+            result.append(_requirement(COLLECTION_CASE_PLURAL, plural_form, True, dlc, [(d.dlc, d.case) for d in ctx.dlcs.values()]))
 
     return result
 
 
-def _requirement(collection: str, entity: str, required: bool, own_dlc: str, collections: list[tuple[str, WordInfoCollection]]) -> Requirement:
+def _requirement(collection: str, entity: str, required: bool, own_dlc: str, collections: list[tuple[str, CollectionMatching]]) -> Requirement:
     matches = []
     for dlc_name, wordinfo in collections:
         for actual_group in wordinfo.actual_groups:

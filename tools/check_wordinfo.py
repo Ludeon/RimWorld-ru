@@ -2,7 +2,7 @@
 from itertools import groupby
 from helpers import DLC_DIR_NAMES
 from wordinfo_lib import (
-    DlcWordInfo,
+    DlcCollectionMatching,
     Issue,
     Severity,
     detect_all_issues,
@@ -24,11 +24,11 @@ def main() -> None:
         sys.exit(1)
 
 
-def check_wordinfo_files(dlc_wordinfo: DlcWordInfo, all_dlc_wordinfos: list[DlcWordInfo]) -> bool:
-    other_dlc_wordinfos = [other for other in all_dlc_wordinfos if other.dlc_name != dlc_wordinfo.dlc_name]
+def check_wordinfo_files(dlc_wordinfo: DlcCollectionMatching, all_dlc_wordinfos: list[DlcCollectionMatching]) -> bool:
+    other_dlc_wordinfos = [other for other in all_dlc_wordinfos if other.dlc != dlc_wordinfo.dlc]
 
-    print(f"DLC {dlc_wordinfo.dlc_name}")
-    print(f"{dlc_plural_path(dlc_wordinfo.dlc_name)} vs {dlc_definjected_path(dlc_wordinfo.dlc_name)} + {dlc_keyed_path(dlc_wordinfo.dlc_name)}")
+    print(f"DLC {dlc_wordinfo.dlc}")
+    print(f"{dlc_plural_path(dlc_wordinfo.dlc)} vs {dlc_definjected_path(dlc_wordinfo.dlc)} + {dlc_keyed_path(dlc_wordinfo.dlc)}")
 
     plural_issues = detect_all_issues("Plural", dlc_wordinfo.plural, [other.plural for other in other_dlc_wordinfos])
     print_issues(plural_issues)
