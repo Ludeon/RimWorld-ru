@@ -100,6 +100,28 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),                         # {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
 ]
 
+# Entities that are first put into the plural (nested {lookup: {lookup: X; Plural; 1}; Case; N}, or Pluralize in the game code: {X_plural}, {X_labelPlural}, etc.)
+# and whose plural form is then declined (lookup in Case, or Pluralize(label, count), which internally takes Case column 1 of the plural form to agree with a number).
+PLURAL_CASE_ENTITY_PATTERNS = [
+    EntityPattern("OrderedTakeGroupDef", main_label_pattern),       # Code: {1_plural} -> lookup Case in MaxPickUpAllowed
+    # Code (labelPlural is empty -> Pluralize(label)): {0} in PawnsKilled, DefInjected IncidentDef HerdMigration.letterText, MechCarrierRelease/MechCarrierDesc/MechCarrierAutofillDesc,
+    # rule [lodgersPawnKind_labelPlural], {ANIMALKIND_labelPlural} in TileMutatorDef AnimalHabitat.description; nested lookup: {ANIMALKIND_label} in Keyed AnimalHabitat;
+    # Pluralize(label, count): {KINDLABEL} in PawnCount, "N <animals>" in raid/threat lists and manhunter site labels. Also matches lifeStages.*.label(Male|Female)
+    EntityPattern("PawnKindDef", re.compile(r"\.(label|labelMale|labelFemale)$")),
+    EntityPattern("MutantDef", main_label_pattern),                 # Nested lookup: {KINDLABEL} in PawnCount
+    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # Nested lookup: {KINDLABEL} in PawnCount
+    # Nested lookup: {0} in ItemQuantityTooltip, TileMutatorDef PlantGrove/WildPlants/WildTropicalPlants.description;
+    # code: {ANIMALDEF_labelPlural} in PenCapacityDesc, {BUILDING_labelPlural} in CannotAssignBedCannotBindToMoreBuildings, {0} in DeepDrillExhausted, CommandAutoLoad, LoadTransporters;
+    # Pluralize(label, count): plant count in growing zone inspect string, building counts in mech cluster quest description
+    EntityPattern("ThingDef", re.compile(r"^(?!Filth_)\w+\.label$")),
+    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),            # Code: {CHARGENOUN_plural} in Stat_Thing_Reload* and StatsReport_ReloadRemainingChargesMultipler
+    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),    # Code: {CHARGENOUN_plural} (same as ThingDef chargeNoun)
+    EntityPattern("XenotypeDef", main_label_pattern),                               # Nested lookup: {KINDLABEL} in PawnCount
+    EntityPattern("Keyed", re.compile(r"^Colonist$")),                              # Pluralize(Colonist, count) for a mutant count without description -> {KINDLABEL} in PawnCount
+    EntityPattern("Keyed", re.compile(r"^(Male|Female|All)$")),                     # Nested lookup: {GENDER} in PreceptDef ApparelDesired_*.description (All for Gender.None), {0} in GameConditionDef PsychicSuppression.description/letterText
+    EntityPattern("Keyed", re.compile(r"^Deity$")),                                 # Pluralize(Deity, count): {DEITYNOUN} in DeitiesRequired
+]
+
 
 @dataclass
 class EntitiesGroup:
