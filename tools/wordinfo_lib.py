@@ -34,8 +34,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("BodyPartDef", re.compile(r"\.(label)$")),            # Same as BodyDef.customLabel above
     EntityPattern("ChemicalDef", main_label_pattern),     # Keyed: LetterDrugBinge, LetterLabelDrugBinge, LetterNewlyAddicted, LetterLabelNewlyAddicted, DrugEffectMultiplier, AddictionChanceFactor and neighbouring Gene*/Overdose*/Tolerance* keys, GeneDefChemicalNeedDurationDesc, {CHEMICAL_label} in ChemicalDependency
     EntityPattern("DamageDef", main_label_pattern),       # Keyed: {DAMAGE_label} in DamageFactor, DamageFactorWeakness, DamageFactorResistance
-    # pawnsPlural: {2} in FactionDef.messageDefendersAttacking, Keyed AlertHostilesWakingUpDesc, AlertNoBabyFeederDesc, CaravanDemand,
-    #   LetterBossgroupArrived, MessageAnimalIsVeneratedForAllColonists, NoColonistWithSkillTip etc., rules [asker_faction_pawnsPlural]/[enemyFaction_pawnsPlural] in QuestScriptDef;
+    # pawnsPlural: {2} in FactionDef.messageDefendersAttacking, Keyed AlertHostilesWakingUpDesc, AlertNoBabyFeederDesc, CaravanDemand, LetterBossgroupArrived, MessageAnimalIsVeneratedForAllColonists, NoColonistWithSkillTip etc., rules [asker_faction_pawnsPlural]/[enemyFaction_pawnsPlural] in QuestScriptDef;
     # pawnSingular: Keyed CommandBedSetOwnerDesc, RemainX, LetterChildLegalStatus;
     # royalFavorLabel: Keyed {FACTION_royalFavorLabel}/{FAVOR} (AcceptRoyalFavorDesc, NotEnoughFavor, ReturnAllPermits_*...), Reward_RoyalFavor, RoyalFavorTip, rules [*_royalFavorLabel];
     # leaderTitle(Female): rules [asker_faction_leaderTitle]/[enemyFaction_leaderTitle] in QuestScriptDef (Royalty)
