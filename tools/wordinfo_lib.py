@@ -28,12 +28,8 @@ class EntityPattern:
 
 main_label_pattern = re.compile(r"^(?!DEV_|Debug_)\w+\.label$") # excluding debug defs
 
-# Comments on the patterns below: where the translation actually requests a dictionary form via {lookup: ...; Case|Plural; N}.
-# Names are Keyed keys (search for <Key>), DefInjected fields (Def.field) or grammar rules ([rule] in DefInjected).
-# "no lookup found" means no string in the current translation declines this entity via lookup.
 CASE_ENTITY_PATTERNS = [
-    # Keyed: CannotUseAbility, UsingVerb, UsingVerbNoTarget, AbilityReadyText, AbilityNeurotrainerUsed, PsycastNeurotrainerUseLabel,
-    # PsycastNeurotrainerAbilityAlreadyLearned, {ABILITY} in PsylinkTooLowForGainAbility and AbilityIdeoConvertBreakdownUsingAbility
+    # Keyed: CannotUseAbility, UsingVerb, UsingVerbNoTarget, AbilityReadyText, AbilityNeurotrainerUsed, PsycastNeurotrainerUseLabel, PsycastNeurotrainerAbilityAlreadyLearned, {ABILITY} in PsylinkTooLowForGainAbility and AbilityIdeoConvertBreakdownUsingAbility
     EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")),
     # Body part: {1} in HediffDef.labelNounPretty, Keyed MissingPartWithLabel, {2} in IncidentDef Disease_OrganDecay.letterText
     EntityPattern("BodyDef", re.compile(r"\.customLabel$")),
@@ -61,20 +57,20 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),
     # Rule [CULPRITHEDIFF_labelNoun] in RulePackDef Transition_Died/Transition_Downed (RulePacks_Transitions.xml)
     EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),
-    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs without lookup: no lookup found
+    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs
     EntityPattern("HediffDef", re.compile(r"\.tools\.\w+\.label$")),
     # Keyed: {PRECEPT} in MessageRitualMissingTarget, MessageBuildingMissingRitual
     EntityPattern("IssueDef", main_label_pattern),
     # Keyed: CannotUseReason_PocketMap, CommandViewPocketMapLabel, CommandViewPocketMapDesc, ExitPortal
     EntityPattern("MapGeneratorDef", main_label_pattern),
     # label: Keyed {MEME} in CannotRemoveMemeRequired(Player); worshipRoomLabel: rule [altarRoomLabel] (RulePacks_Ideo_Description.xml), Keyed CleanRoom;
-    # member (follower name): no lookup found, for plural see PLURAL_ENTITY_PATTERNS
+    # member (follower name): no lookup currently, but possible to add it
     EntityPattern("MemeDef", re.compile(r"\.(label|worshipRoomLabel|member)$")),
-    # label: Keyed {KINDLABEL} in PawnCount, {0} in SourceToolLabel (who inflicted the wound); tools.*.labelNoLocation: no lookup found
+    # label: Keyed {KINDLABEL} in PawnCount, {0} in SourceToolLabel (who inflicted the wound); tools.*.labelNoLocation: no lookup found, check if can be used for combat logs
     EntityPattern("MutantDef", re.compile(r"\.(label|labelNoLocation)$")),
     # Keyed: {1_plural} in MaxPickUpAllowed (the plural form is declined)
     EntityPattern("OrderedTakeGroupDef", main_label_pattern),
-    # label: Keyed RequiredCapacity; labelDrones/labelMechanoids/labelAnomalyEntity: no lookup found
+    # label: Keyed RequiredCapacity; labelDrones/labelMechanoids/labelAnomalyEntity: can use for combat logs
     EntityPattern("PawnCapacityDef", re.compile(r"\.(label|labelDrones|labelMechanoids|labelAnomalyEntity)$")),
     # Keyed: PawnsKilled, PawnCount, MechCarrierRelease, MechCarrierDesc, AlertWarqueenHasLowResources, Summon/CannotSummon,
     # BossgroupWarningDialog, LetterBossgroupCallerUnlocked/LetterCommsConsoleSpawned, ChangingDryadIntoType, {1_kindBase} in MessageMechanitor*;
@@ -112,9 +108,9 @@ CASE_ENTITY_PATTERNS = [
     # Biosculpter cycle: {CYCLE} in Biosculpter*Message, BiosculpterPodCycleStandby, OnCompletionOfCycle, BiosculpterNoCoditionsToHeal;
     # {0} in BiosculpterPodCycleCommand, BiosculpterCannotStartCycle, EnterBiosculpterPod
     EntityPattern("ThingDef", re.compile(r"\.comps\.CompBiosculpterPod_\w+\.label$")),
-    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs without lookup: no lookup found
+    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs, can add lookup there
     EntityPattern("ThingDef", re.compile(r"\.tools\.\w+\.label$")),
-    # No lookup found
+    # No lookup currently. Can add it for combat logs
     EntityPattern("ToolCapacityDef", main_label_pattern),
     # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc (same as ThingDef chargeNoun)
     EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),
@@ -149,8 +145,7 @@ CASE_ENTITY_PATTERNS = [
 ]
 
 PLURAL_ENTITY_PATTERNS = [
-    # No lookup found; the code itself builds the plural (Pluralize) for Keyed RoleBelieverCountDesc,
-    # MessageWarningPlayerDesignatedMining/TreeChopped and {IDEO_memberNamePlural}
+    # RoleBelieverCountDesc, MessageWarningPlayerDesignatedMining/TreeChopped and {IDEO_memberNamePlural}
     EntityPattern("MemeDef", re.compile(r"\.member$")),
     # Keyed: {1_plural} in MaxPickUpAllowed
     EntityPattern("OrderedTakeGroupDef", main_label_pattern),
