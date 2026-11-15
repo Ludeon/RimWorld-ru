@@ -29,142 +29,76 @@ class EntityPattern:
 main_label_pattern = re.compile(r"^(?!DEV_|Debug_)\w+\.label$") # excluding debug defs
 
 CASE_ENTITY_PATTERNS = [
-    # Keyed: CannotUseAbility, UsingVerb, UsingVerbNoTarget, AbilityReadyText, AbilityNeurotrainerUsed, PsycastNeurotrainerUseLabel, PsycastNeurotrainerAbilityAlreadyLearned, {ABILITY} in PsylinkTooLowForGainAbility and AbilityIdeoConvertBreakdownUsingAbility
-    EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")),
-    # Body part: {1} in HediffDef.labelNounPretty, Keyed MissingPartWithLabel, {2} in IncidentDef Disease_OrganDecay.letterText
-    EntityPattern("BodyDef", re.compile(r"\.customLabel$")),
-    # Same as BodyDef.customLabel above
-    EntityPattern("BodyPartDef", re.compile(r"\.label$")),
-    # Keyed: LetterDrugBinge, LetterLabelDrugBinge, LetterNewlyAddicted, LetterLabelNewlyAddicted, DrugEffectMultiplier,
-    # AddictionChanceFactor and neighbouring Gene*/Overdose*/Tolerance* keys, GeneDefChemicalNeedDurationDesc, {CHEMICAL_label} in ChemicalDependency
-    EntityPattern("ChemicalDef", main_label_pattern),
-    # Keyed: {DAMAGE_label} in DamageFactor, DamageFactorWeakness, DamageFactorResistance
-    EntityPattern("DamageDef", main_label_pattern),
+    EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")), # Keyed: CannotUseAbility, UsingVerb, UsingVerbNoTarget, AbilityReadyText, AbilityNeurotrainerUsed, PsycastNeurotrainerUseLabel, PsycastNeurotrainerAbilityAlreadyLearned, {ABILITY} in PsylinkTooLowForGainAbility and AbilityIdeoConvertBreakdownUsingAbility
+    EntityPattern("BodyDef", re.compile(r"\.customLabel$")),            # Body part: {1} in HediffDef.labelNounPretty, Keyed MissingPartWithLabel, {2} in IncidentDef Disease_OrganDecay.letterText
+    EntityPattern("BodyPartDef", re.compile(r"\.(label)$")),            # Same as BodyDef.customLabel above
+    EntityPattern("ChemicalDef", main_label_pattern),     # Keyed: LetterDrugBinge, LetterLabelDrugBinge, LetterNewlyAddicted, LetterLabelNewlyAddicted, DrugEffectMultiplier, AddictionChanceFactor and neighbouring Gene*/Overdose*/Tolerance* keys, GeneDefChemicalNeedDurationDesc, {CHEMICAL_label} in ChemicalDependency
+    EntityPattern("DamageDef", main_label_pattern),       # Keyed: {DAMAGE_label} in DamageFactor, DamageFactorWeakness, DamageFactorResistance
     # pawnsPlural: {2} in FactionDef.messageDefendersAttacking, Keyed AlertHostilesWakingUpDesc, AlertNoBabyFeederDesc, CaravanDemand,
     #   LetterBossgroupArrived, MessageAnimalIsVeneratedForAllColonists, NoColonistWithSkillTip etc., rules [asker_faction_pawnsPlural]/[enemyFaction_pawnsPlural] in QuestScriptDef;
     # pawnSingular: Keyed CommandBedSetOwnerDesc, RemainX, LetterChildLegalStatus;
     # royalFavorLabel: Keyed {FACTION_royalFavorLabel}/{FAVOR} (AcceptRoyalFavorDesc, NotEnoughFavor, ReturnAllPermits_*...), Reward_RoyalFavor, RoyalFavorTip, rules [*_royalFavorLabel];
     # leaderTitle(Female): rules [asker_faction_leaderTitle]/[enemyFaction_leaderTitle] in QuestScriptDef (Royalty)
     EntityPattern("FactionDef", re.compile(r"\.(pawnsPlural|pawnSingular|royalFavorLabel|leaderTitle|leaderTitleFemale)$")),
-    # Keyed: StatsReport_MultiplierFor (noxious haze, drought, toxic fallout)
-    EntityPattern("GameConditionDef", main_label_pattern),
-    # Keyed: MessageGeneMissingPrerequisite
-    EntityPattern("GeneDef", main_label_pattern),
-    # Keyed: AlreadyHasHediff, RemovePart, HealingHealHediff, LetterDisease_Blocked, {HEDIFF} in MessageSuccessfullyRemovedHediff,
-    # {IMPLANT} in RoyalImplantIllegalUseWarning, StatsReport_MultiplierFor (shambler corpse)
-    EntityPattern("HediffDef", re.compile(r"^(?!DEV_|Debug_)\w+\.(label|overrideLabel)$")),
-    # Replaces the label of a healed (permanent) injury (Hediff.Label): same places as label above, e.g. Keyed RemovePart
-    EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),
-    # Rule [CULPRITHEDIFF_labelNoun] in RulePackDef Transition_Died/Transition_Downed (RulePacks_Transitions.xml)
-    EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),
-    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs
-    EntityPattern("HediffDef", re.compile(r"\.tools\.\w+\.label$")),
-    # Keyed: {PRECEPT} in MessageRitualMissingTarget, MessageBuildingMissingRitual
-    EntityPattern("IssueDef", main_label_pattern),
-    # Keyed: CannotUseReason_PocketMap, CommandViewPocketMapLabel, CommandViewPocketMapDesc, ExitPortal
-    EntityPattern("MapGeneratorDef", main_label_pattern),
+    EntityPattern("GameConditionDef", main_label_pattern),     # Keyed: StatsReport_MultiplierFor (noxious haze, drought, toxic fallout)
+    EntityPattern("GeneDef", main_label_pattern),              # Keyed: MessageGeneMissingPrerequisite
+    EntityPattern("HediffDef", re.compile(r"^(?!DEV_|Debug_)\w+\.(label|overrideLabel)$")),   # Keyed: AlreadyHasHediff, RemovePart, HealingHealHediff, LetterDisease_Blocked, {HEDIFF} in MessageSuccessfullyRemovedHediff, {IMPLANT} in RoyalImplantIllegalUseWarning, StatsReport_MultiplierFor (shambler corpse)
+    EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),                 # same as above
+    EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),    # Rule [CULPRITHEDIFF_labelNoun] in RulePackDef Transition_Died/Transition_Downed (RulePacks_Transitions.xml)
+    EntityPattern("HediffDef", re.compile(r"\.tools\.\w+\.label$")),    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs
+    EntityPattern("IssueDef", main_label_pattern),                      # Keyed: {PRECEPT} in MessageRitualMissingTarget, MessageBuildingMissingRitual
+    EntityPattern("MapGeneratorDef", main_label_pattern),               # Keyed: CannotUseReason_PocketMap, CommandViewPocketMapLabel, CommandViewPocketMapDesc, ExitPortal
     # label: Keyed {MEME} in CannotRemoveMemeRequired(Player); worshipRoomLabel: rule [altarRoomLabel] (RulePacks_Ideo_Description.xml), Keyed CleanRoom;
     # member (follower name): no lookup currently, but possible to add it
     EntityPattern("MemeDef", re.compile(r"\.(label|worshipRoomLabel|member)$")),
-    # label: Keyed {KINDLABEL} in PawnCount, {0} in SourceToolLabel (who inflicted the wound); tools.*.labelNoLocation: no lookup found, check if can be used for combat logs
-    EntityPattern("MutantDef", re.compile(r"\.(label|labelNoLocation)$")),
-    # Keyed: {1_plural} in MaxPickUpAllowed (the plural form is declined)
-    EntityPattern("OrderedTakeGroupDef", main_label_pattern),
-    # label: Keyed RequiredCapacity; labelDrones/labelMechanoids/labelAnomalyEntity: can use for combat logs
-    EntityPattern("PawnCapacityDef", re.compile(r"\.(label|labelDrones|labelMechanoids|labelAnomalyEntity)$")),
-    # Keyed: PawnsKilled, PawnCount, MechCarrierRelease, MechCarrierDesc, AlertWarqueenHasLowResources, Summon/CannotSummon,
-    # BossgroupWarningDialog, LetterBossgroupCallerUnlocked/LetterCommsConsoleSpawned, ChangingDryadIntoType, {1_kindBase} in MessageMechanitor*;
+    EntityPattern("MutantDef", re.compile(r"\.(label|labelNoLocation)$")),    # label: Keyed {KINDLABEL} in PawnCount, {0} in SourceToolLabel; tools.*.labelNoLocation: no lookup found, check if can be used for combat logs
+    EntityPattern("OrderedTakeGroupDef", main_label_pattern),    # Keyed: {1_plural} in MaxPickUpAllowed (the plural form is declined)
+    EntityPattern("PawnCapacityDef", re.compile(r"\.(label|labelDrones|labelMechanoids|labelAnomalyEntity)$")),    # label: Keyed RequiredCapacity; labelDrones/labelMechanoids/labelAnomalyEntity: can use for combat logs
+    # Keyed: PawnsKilled, PawnCount, MechCarrierRelease, MechCarrierDesc, AlertWarqueenHasLowResources, Summon/CannotSummon and many others...
     # DefInjected IncidentDef HerdMigration.letterText; rules [lodgersPawnKind_label(Plural)]; plus any {X_labelShort} of unnamed animals
     EntityPattern("PawnKindDef", re.compile(r"\.(label|labelMale|labelFemale|labelPlural|labelMalePlural|labelFemalePlural)$")),
-    # Keyed: {LAYER}/{LAYER_label} in QuestRequiredLayer, CannotPerformPlanetLayer, ThisWillNotAffectLayer, CannotAcceptQuestFromLayer,
-    # CantStartRitualLayer, WorldSelectLayer, TransportPodDestinationNoPath; CannotFunctionOnLayer
-    EntityPattern("PlanetLayerDef", main_label_pattern),
-    # Ideology leader title: rules [asker_faction_leaderTitle]/[enemyFaction_leaderTitle] in QuestScriptDef (Royalty)
-    EntityPattern("PreceptDef", re.compile(r"IdeoRole_.*?\.label$")),
-    # Keyed: CleanRoom, NotInRoomRole; rule [altarRoomLabel] (worship room)
-    EntityPattern("RoomRoleDef", main_label_pattern),
-    # Keyed: {TITLE} (LetterGainedRoyalTitle, Reward_Title, PsycastIsIllegal, RequestChangeRoyalHeir, QuestThroneRoomRequirementsUnsatisfied...),
-    # {HIGHERTITLE}/{REPLACEDTITLE} in LetterTitleInheritance_*, LetterRandomDecree, FoodBelowTitleRequirements, MessageNeedRoyalTitleToCallWithShip;
-    # rule [newTitle] in QuestScriptDef Bestower
-    EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),
-    # The scenario's xenotypeCounts/mutantCounts description is substituted into {KINDLABEL} of the PawnCount key
-    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),
-    # Keyed: ApproachSite, ApproachingSite, {CAMP_label} in MessageCampDetected; DefInjected SitePartDef.approachOrderString/approachingReportString
-    EntityPattern("SitePartDef", main_label_pattern),
-    # Keyed: PassionModAdd, PassionModDrop, {SKILL} in DeathrestLostSkill; DefInjected GeneTemplateDef Aptitude*.description
-    EntityPattern("SkillDef", main_label_pattern),
-    # Keyed: OverriddenByStyle
-    EntityPattern("StyleCategoryDef", main_label_pattern),
-    # Keyed: MessageCannotBePlacedOn
-    EntityPattern("TerrainDef", main_label_pattern),
-    # The most common entity: Keyed RecipeMake, RemoveSliderText, CorpseLabel, MeatLabel, {0} in SourceToolLabel, {AMMO_label} in Reload*,
-    # {1_label}/{1_labelShort} in FloatMenu.xml, {N_labelShort}/{X_label} in Messages.xml; DefInjected JobDef.reportString ({TargetA}/{TargetB}),
-    # ThingDef ingestible.ingestCommandString/ingestReportString, CompUsable.useLabel; rule [targetMineable_label]
-    EntityPattern("ThingDef", main_label_pattern),
-    # Label of generated meat: declined in the same places as ThingDef.label (recipes, {TargetA}, FloatMenu etc.)
-    EntityPattern("ThingDef", re.compile(r"\.meatLabel$")),
-    # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc (for plural see PLURAL_ENTITY_PATTERNS)
-    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),
-    # Biosculpter cycle: {CYCLE} in Biosculpter*Message, BiosculpterPodCycleStandby, OnCompletionOfCycle, BiosculpterNoCoditionsToHeal;
-    # {0} in BiosculpterPodCycleCommand, BiosculpterCannotStartCycle, EnterBiosculpterPod
-    EntityPattern("ThingDef", re.compile(r"\.comps\.CompBiosculpterPod_\w+\.label$")),
-    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs, can add lookup there
-    EntityPattern("ThingDef", re.compile(r"\.tools\.\w+\.label$")),
-    # No lookup currently. Can add it for combat logs
-    EntityPattern("ToolCapacityDef", main_label_pattern),
-    # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc (same as ThingDef chargeNoun)
-    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),
-    # Keyed: VisitEscapeShip, VisitPeaceTalks, CaravanVisiting, LetterCaravanEnteredMap ({1_definite}), LetterLabelCaravanEnteredMap, GiveToCaravan
-    EntityPattern("WorldObjectDef", main_label_pattern),
-    # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("XenotypeDef", main_label_pattern),
-    # Keyed: CommandBedSetOwnerDesc (bed for an animal)
-    EntityPattern("Keyed", re.compile(r"^Animal$")),
-    # Keyed: GiveToCaravan (caravan name "Name's caravan")
-    EntityPattern("Keyed", re.compile(r"^CaravanLeaderCaravanName$")),
-    # Keyed: InspectGenesDesc ({0_labelShort} of a xenogerm)
-    EntityPattern("Keyed", re.compile(r"^NamedXenogerm$")),
-    # Keyed: CannotSaveXenogermTemplate
-    EntityPattern("Keyed", re.compile(r"^(GenepackPlural|XenotypeName)$")),
-    # Keyed: RemainX, LetterChildLegalStatus ({0_legalStatus})
-    EntityPattern("Keyed", re.compile(r"^(Slave|Colonist)$")),
-    # Keyed: {1} in CannotGenericWork, PrioritizeGeneric, UsingVerb; DefInjected JobDef.reportString ({TargetA} when the target is a cell)
-    EntityPattern("Keyed", re.compile(r"^AreaLower$")),
-    # Keyed: {1} in DateReadout, FullDate, SeasonFullDate (Dates.xml)
-    EntityPattern("Keyed", re.compile(r"^Quadrum(Aprimay|Jugust|Septober|Decembary)$")),
-    # Keyed: {1} in SeasonFullDate (Dates.xml)
-    EntityPattern("Keyed", re.compile(r"^Season(Permanent)?(Spring|Summer|Fall|Winter)$")),
-    # Label of a cell target (TargetInfo.Label): Keyed {TARGETLABEL} in DoWorkAtThing, {1} in UsingVerb
-    EntityPattern("Keyed", re.compile(r"^Location$")),
-    # Keyed: {1} in ChooseThingsDesc, MessageNewColonyMax
-    EntityPattern("Keyed", re.compile(r"^(AnimalsLower|RelicLower|RelicsLower|ItemsLower|People)$")),
-    # The plural form is declined: {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
-    EntityPattern("Keyed", re.compile(r"^(Male|Female|All)$")),
-    # Keyed: StatsReport_MultiplierFor
-    EntityPattern("Keyed", re.compile(r"^(FertilityLower|TemperatureLower|LightLower|FleshConsumption)$")),
+    EntityPattern("PlanetLayerDef", main_label_pattern),                # Keyed: {LAYER}/{LAYER_label} in QuestRequiredLayer, CannotPerformPlanetLayer, ThisWillNotAffectLayer, CannotAcceptQuestFromLayer, CantStartRitualLayer, WorldSelectLayer, TransportPodDestinationNoPath; CannotFunctionOnLayer
+    EntityPattern("PreceptDef", re.compile(r"IdeoRole_.*?\.label$")),   # Ideology leader title: rules [asker_faction_leaderTitle]/[enemyFaction_leaderTitle] in QuestScriptDef (Royalty)
+    EntityPattern("RoomRoleDef", main_label_pattern),                   # Keyed: CleanRoom, NotInRoomRole; rule [altarRoomLabel] (worship room)
+    EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),    # Keyed: {TITLE} in LetterGainedRoyalTitle, Reward_Title, PsycastIsIllegal, RequestChangeRoyalHeir, QuestThroneRoomRequirementsUnsatisfied...
+    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # The scenario's xenotypeCounts/mutantCounts description is substituted into {KINDLABEL} of the PawnCount key
+    EntityPattern("SitePartDef", main_label_pattern),       # Keyed: ApproachSite, ApproachingSite, {CAMP_label} in MessageCampDetected; DefInjected SitePartDef.approachOrderString/approachingReportString
+    EntityPattern("SkillDef", main_label_pattern),          # Keyed: PassionModAdd, PassionModDrop, {SKILL} in DeathrestLostSkill; DefInjected GeneTemplateDef Aptitude*.description
+    EntityPattern("StyleCategoryDef", main_label_pattern),  # Keyed: OverriddenByStyle
+    EntityPattern("TerrainDef", main_label_pattern),        # Keyed: MessageCannotBePlacedOn
+    EntityPattern("ThingDef", main_label_pattern),          # The most common entity: Keyed RecipeMake, RemoveSliderText, CorpseLabel, MeatLabel, {0} in SourceToolLabel, {AMMO_label} in Reload*, and many others
+    EntityPattern("ThingDef", re.compile(r"\.meatLabel$")), # Label of generated meat: declined in the same places as ThingDef.label (recipes, {TargetA}, FloatMenu etc.)
+    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),                 # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc
+    EntityPattern("ThingDef", re.compile(r"\.comps\.CompBiosculpterPod_\w+\.label$")),   # Biosculpter cycle: {CYCLE} in Biosculpter*Message, BiosculpterPodCycleStandby, OnCompletionOfCycle, BiosculpterNoCoditionsToHeal; {0} in BiosculpterPodCycleCommand, BiosculpterCannotStartCycle, EnterBiosculpterPod
+    EntityPattern("ThingDef", re.compile(r"\.tools\.\w+\.label$")),                      # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs, can add lookup there
+    EntityPattern("ToolCapacityDef", main_label_pattern),                                # No lookup currently. Can add it for combat logs
+    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),         # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc (same as ThingDef chargeNoun)
+    EntityPattern("WorldObjectDef", main_label_pattern),                                 # Keyed: VisitEscapeShip, VisitPeaceTalks, CaravanVisiting, LetterCaravanEnteredMap ({1_definite}), LetterLabelCaravanEnteredMap, GiveToCaravan
+    EntityPattern("XenotypeDef", main_label_pattern),                                    # Keyed: {KINDLABEL} in PawnCount
+    EntityPattern("Keyed", re.compile(r"^Animal$")),                          # Keyed: CommandBedSetOwnerDesc (bed for an animal)
+    EntityPattern("Keyed", re.compile(r"^CaravanLeaderCaravanName$")),        # Keyed: GiveToCaravan (caravan name "Name's caravan")
+    EntityPattern("Keyed", re.compile(r"^NamedXenogerm$")),                   # Keyed: InspectGenesDesc ({0_labelShort} of a xenogerm)
+    EntityPattern("Keyed", re.compile(r"^(GenepackPlural|XenotypeName)$")),   # Keyed: CannotSaveXenogermTemplate
+    EntityPattern("Keyed", re.compile(r"^(Slave|Colonist)$")),                # Keyed: RemainX, LetterChildLegalStatus ({0_legalStatus})
+    EntityPattern("Keyed", re.compile(r"^AreaLower$")),                       # Keyed: {1} in CannotGenericWork, PrioritizeGeneric, UsingVerb; DefInjected JobDef.reportString ({TargetA} when the target is a cell)
+    EntityPattern("Keyed", re.compile(r"^Quadrum(Aprimay|Jugust|Septober|Decembary)$")),    # Keyed: {1} in DateReadout, FullDate, SeasonFullDate (Dates.xml)
+    EntityPattern("Keyed", re.compile(r"^Season(Permanent)?(Spring|Summer|Fall|Winter)$")), # Keyed: {1} in SeasonFullDate (Dates.xml)
+    EntityPattern("Keyed", re.compile(r"^Location$")),                                                  # Label of a cell target (TargetInfo.Label): Keyed {TARGETLABEL} in DoWorkAtThing, {1} in UsingVerb
+    EntityPattern("Keyed", re.compile(r"^(AnimalsLower|RelicLower|RelicsLower|ItemsLower|People)$")),   # Keyed: {1} in ChooseThingsDesc, MessageNewColonyMax
+    EntityPattern("Keyed", re.compile(r"^(Male|Female|All)$")),                                         # The plural form is declined: {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
+    EntityPattern("Keyed", re.compile(r"^(FertilityLower|TemperatureLower|LightLower|FleshConsumption)$")),    # Keyed: StatsReport_MultiplierFor
 ]
 
 PLURAL_ENTITY_PATTERNS = [
-    # RoleBelieverCountDesc, MessageWarningPlayerDesignatedMining/TreeChopped and {IDEO_memberNamePlural}
-    EntityPattern("MemeDef", re.compile(r"\.member$")),
-    # Keyed: {1_plural} in MaxPickUpAllowed
-    EntityPattern("OrderedTakeGroupDef", main_label_pattern),
-    # Keyed: {TITLE} in LetterLawViolationDetectedForbiddenThingUse
-    EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),
-    # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),
-    # Main label, excluding filth (Filth_) and debug defs. Keyed: DeepDrillExhausted, CommandAutoLoad, {ANIMALDEF_labelPlural} in PenCapacityDesc,
-    # {BUILDING_labelPlural} in CannotAssignBedCannotBindToMoreBuildings, ItemQuantityTooltip, LoadTransporters;
-    # DefInjected TileMutatorDef PlantGrove/WildPlants/WildTropicalPlants.description; plus "N items" forms in labels with a count
-    EntityPattern("ThingDef", re.compile(r"^(?!Filth_|DEV_|Debug_)\w+\.label$")),
-    # Keyed: {CHARGENOUN_plural} in Stat_Thing_Reload* and StatsReport_ReloadRemainingChargesMultipler
-    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),
-    # Keyed: {CHARGENOUN_plural} (same as ThingDef chargeNoun)
-    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),
-    # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("XenotypeDef", main_label_pattern),
-    # {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
-    EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),
+    EntityPattern("MemeDef", re.compile(r"\.member$")),             # RoleBelieverCountDesc, MessageWarningPlayerDesignatedMining/TreeChopped and {IDEO_memberNamePlural}
+    EntityPattern("OrderedTakeGroupDef", main_label_pattern),       # Keyed: {1_plural} in MaxPickUpAllowed
+    EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),    # Keyed: {TITLE} in LetterLawViolationDetectedForbiddenThingUse
+    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # Keyed: {KINDLABEL} in PawnCount
+    EntityPattern("ThingDef", re.compile(r"^(?!Filth_|DEV_|Debug_)\w+\.label$")),   # Keyed: DeepDrillExhausted, CommandAutoLoad, {ANIMALDEF_labelPlural} in PenCapacityDesc, and many others
+    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),            # Keyed: {CHARGENOUN_plural} in Stat_Thing_Reload* and StatsReport_ReloadRemainingChargesMultipler
+    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),    # Keyed: {CHARGENOUN_plural} (same as ThingDef chargeNoun)
+    EntityPattern("XenotypeDef", main_label_pattern),                               # Keyed: {KINDLABEL} in PawnCount
+    EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),                         # {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
 ]
 
 
