@@ -162,8 +162,6 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),
     # Keyed: {KINDLABEL} in PawnCount
     EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),
-    # No lookup found
-    EntityPattern("TerrainDef", main_label_pattern),
     # Main label, excluding filth (Filth_) and debug defs. Keyed: DeepDrillExhausted, CommandAutoLoad, {ANIMALDEF_labelPlural} in PenCapacityDesc,
     # {BUILDING_labelPlural} in CannotAssignBedCannotBindToMoreBuildings, ItemQuantityTooltip, LoadTransporters;
     # DefInjected TileMutatorDef PlantGrove/WildPlants/WildTropicalPlants.description; plus "N items" forms in labels with a count
