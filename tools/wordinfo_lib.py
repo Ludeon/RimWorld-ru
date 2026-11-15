@@ -37,10 +37,8 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")),
     # Body part: {1} in HediffDef.labelNounPretty, Keyed MissingPartWithLabel, {2} in IncidentDef Disease_OrganDecay.letterText
     EntityPattern("BodyDef", re.compile(r"\.customLabel$")),
-    # label: same as BodyDef.customLabel above; labelShort: no lookup found
-    EntityPattern("BodyPartDef", re.compile(r"\.(label|labelShort)$")),
-    # No lookup found (LabelShort goes to {1} of SourceToolLabel, but without lookup)
-    EntityPattern("BodyPartGroupDef", re.compile(r"\.(label|labelShort)$")),
+    # Same as BodyDef.customLabel above
+    EntityPattern("BodyPartDef", re.compile(r"\.label$")),
     # Keyed: LetterDrugBinge, LetterLabelDrugBinge, LetterNewlyAddicted, LetterLabelNewlyAddicted, DrugEffectMultiplier,
     # AddictionChanceFactor and neighbouring Gene*/Overdose*/Tolerance* keys, GeneDefChemicalNeedDurationDesc, {CHEMICAL_label} in ChemicalDependency
     EntityPattern("ChemicalDef", main_label_pattern),
@@ -136,8 +134,6 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("Keyed", re.compile(r"^(Slave|Colonist)$")),
     # Keyed: {1} in CannotGenericWork, PrioritizeGeneric, UsingVerb; DefInjected JobDef.reportString ({TargetA} when the target is a cell)
     EntityPattern("Keyed", re.compile(r"^AreaLower$")),
-    # No Case lookup found: goes to {0} of PrioritizeGeneric (without lookup) and to the Imperfect table in CannotGenericAlreadyAm
-    EntityPattern("Keyed", re.compile(r"^Burying$")),
     # Keyed: {1} in DateReadout, FullDate, SeasonFullDate (Dates.xml)
     EntityPattern("Keyed", re.compile(r"^Quadrum(Aprimay|Jugust|Septober|Decembary)$")),
     # Keyed: {1} in SeasonFullDate (Dates.xml)
@@ -172,8 +168,6 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),
     # Keyed: {KINDLABEL} in PawnCount
     EntityPattern("XenotypeDef", main_label_pattern),
-    # No lookup found
-    EntityPattern("Keyed", re.compile(r"^Animal$")),
     # {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
     EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),
 ]
