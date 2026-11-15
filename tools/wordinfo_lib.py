@@ -26,7 +26,7 @@ class EntityPattern:
     group: str
     tag_pattern: Pattern[str]
 
-main_label_pattern = re.compile(r"^(?!DEV_|Debug_)\w+\.label$") # excluding debug defs
+main_label_pattern = re.compile(r"^\w+\.label$") # excluding debug defs
 
 CASE_ENTITY_PATTERNS = [
     EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")), # Keyed: CannotUseAbility, UsingVerb, UsingVerbNoTarget, AbilityReadyText, AbilityNeurotrainerUsed, PsycastNeurotrainerUseLabel, PsycastNeurotrainerAbilityAlreadyLearned, {ABILITY} in PsylinkTooLowForGainAbility and AbilityIdeoConvertBreakdownUsingAbility
@@ -42,7 +42,7 @@ CASE_ENTITY_PATTERNS = [
     EntityPattern("FactionDef", re.compile(r"\.(pawnsPlural|pawnSingular|royalFavorLabel|leaderTitle|leaderTitleFemale)$")),
     EntityPattern("GameConditionDef", main_label_pattern),     # Keyed: StatsReport_MultiplierFor (noxious haze, drought, toxic fallout)
     EntityPattern("GeneDef", main_label_pattern),              # Keyed: MessageGeneMissingPrerequisite
-    EntityPattern("HediffDef", re.compile(r"^(?!DEV_|Debug_)\w+\.(label|overrideLabel)$")),   # Keyed: AlreadyHasHediff, RemovePart, HealingHealHediff, LetterDisease_Blocked, {HEDIFF} in MessageSuccessfullyRemovedHediff, {IMPLANT} in RoyalImplantIllegalUseWarning, StatsReport_MultiplierFor (shambler corpse)
+    EntityPattern("HediffDef", re.compile(r"^\w+\.(label|overrideLabel)$")),   # Keyed: AlreadyHasHediff, RemovePart, HealingHealHediff, LetterDisease_Blocked, {HEDIFF} in MessageSuccessfullyRemovedHediff, {IMPLANT} in RoyalImplantIllegalUseWarning, StatsReport_MultiplierFor (shambler corpse)
     EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),                 # same as above
     EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),    # Rule [CULPRITHEDIFF_labelNoun] in RulePackDef Transition_Died/Transition_Downed (RulePacks_Transitions.xml)
     EntityPattern("HediffDef", re.compile(r"\.tools\.\w+\.label$")),    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs
@@ -94,7 +94,7 @@ PLURAL_ENTITY_PATTERNS = [
     EntityPattern("OrderedTakeGroupDef", main_label_pattern),       # Keyed: {1_plural} in MaxPickUpAllowed
     EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),    # Keyed: {TITLE} in LetterLawViolationDetectedForbiddenThingUse
     EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("ThingDef", re.compile(r"^(?!Filth_|DEV_|Debug_)\w+\.label$")),   # Keyed: DeepDrillExhausted, CommandAutoLoad, {ANIMALDEF_labelPlural} in PenCapacityDesc, and many others
+    EntityPattern("ThingDef", re.compile(r"^(?!Filth_)\w+\.label$")),               # Keyed: DeepDrillExhausted, CommandAutoLoad, {ANIMALDEF_labelPlural} in PenCapacityDesc, and many others
     EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),            # Keyed: {CHARGENOUN_plural} in Stat_Thing_Reload* and StatsReport_ReloadRemainingChargesMultipler
     EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),    # Keyed: {CHARGENOUN_plural} (same as ThingDef chargeNoun)
     EntityPattern("XenotypeDef", main_label_pattern),                               # Keyed: {KINDLABEL} in PawnCount
