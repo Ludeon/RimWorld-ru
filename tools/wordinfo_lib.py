@@ -59,9 +59,9 @@ class Line:
         return self.key
 
 
-@dataclass
+@dataclass(frozen=True)
 class Need:
-    """A text that must be covered by a line of the table in the DLC."""
+    """A text that must be covered by a line of the table in the DLC. Compared by value (can be put into a set)."""
     dlc: str
     table: str
     group: str          # def type or KEYED_GROUP of the source XML
@@ -85,21 +85,21 @@ class WordInfo:
         self.lines: list[Line] = lines
         self.lines_by_key: dict[str, dict[str, list[Line]]] = {TABLE_CASE: {}, TABLE_PLURAL: {}}
         for line in lines:
-            add_to_index(self.lines_by_key[line.table], line.key, line)
+            self.lines_by_key[line.table].setdefault(line.key, []).append(line)
 
         # Needs come after the lines: plural forms of the needs are looked up in Plural lines
         self.needs: list[Need] = build_needs(xml_entities, self)
         self.needs_by_candidate: dict[str, dict[str, list[Need]]] = {TABLE_CASE: {}, TABLE_PLURAL: {}}
         for need in self.needs:
             for candidate in get_lookup_candidates(need.text):
-                add_to_index(self.needs_by_candidate[need.table], candidate, need)
+                self.needs_by_candidate[need.table].setdefault(candidate, []).append(need)
 
     def find_lines(self, table: str, text: str) -> list[Line]:
         """Lines covering the text: in every block the line with the longest matching key."""
         result: list[Line] = []
         seen_blocks: set[tuple[str, int]] = set()
         for candidate in get_lookup_candidates(text):
-            for line in get_from_index(self.lines_by_key[table], candidate):
+            for line in self.lines_by_key[table].get(candidate, []):
                 block_id = (line.dlc, line.block)
                 if block_id not in seen_blocks:
                     seen_blocks.add(block_id)
@@ -109,20 +109,16 @@ class WordInfo:
 
     def find_needs(self, table: str, key: str) -> list[Need]:
         """Needs covered by a line with the key."""
-        return list(get_from_index(self.needs_by_candidate[table], key))
+        return list(self.needs_by_candidate[table].get(key, []))
 
     def find_plural_form(self, text: str, own_dlc: str) -> str | None:
         """What Plural lookup returns for the text: the plural form of the longest matching key + the rest of the text.
         For the same key a line of the own DLC wins, then the DLC load order. None if no line covers the text."""
         for candidate in get_lookup_candidates(text):
-            lines = get_from_index(self.lines_by_key[TABLE_PLURAL], candidate)
+            lines = self.lines_by_key[TABLE_PLURAL].get(candidate, [])
             if len(lines) == 0:
                 continue
-            chosen = lines[0]
-            for line in lines:
-                if line.dlc == own_dlc:
-                    chosen = line
-                    break
+            chosen = next((line for line in lines if line.dlc == own_dlc), lines[0])
             if len(chosen.forms) < 2:
                 raise WordInfoError(f"{dlc_path(chosen.dlc, 'WordInfo', 'Plural.txt')}:{chosen.line_no}: в строке нет формы множественного числа")
             return normalize_entity(chosen.forms[1] + text[len(candidate):])
@@ -233,15 +229,11 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, wordinfo
 
 def check_line(wordinfo: WordInfo, line: Line) -> Issue | None:
     """A line must cover some need of its own group and DLC."""
-    own_needs: list[Need] = []
-    other_dlc_needs: list[Need] = []
-    for need in wordinfo.find_needs(line.table, line.key):
-        if need.dlc != line.dlc:
-            other_dlc_needs.append(need)
-        elif need.group == line.group:
-            return None
-        else:
-            own_needs.append(need)
+    needs = wordinfo.find_needs(line.table, line.key)
+    own_needs = [need for need in needs if need.dlc == line.dlc]
+    other_dlc_needs = [need for need in needs if need.dlc != line.dlc]
+    if any(need.group == line.group for need in own_needs):
+        return None
 
     prefix = f"Actual {line.table} entity `{line.key}`"
     if len(own_needs) > 0:
@@ -255,16 +247,9 @@ def check_line(wordinfo: WordInfo, line: Line) -> Issue | None:
 
 def check_need(wordinfo: WordInfo, need: Need) -> Issue | None:
     """A need must be covered by exactly one line of its own DLC."""
-    own_lines: list[Line] = []
-    other_dlc_lines: list[Line] = []
-    all_needed_there = True     # otherwise the "wrong DLC" warning is already reported for the line in the other DLC
-    for line in wordinfo.find_lines(need.table, need.text):
-        if line.dlc == need.dlc:
-            own_lines.append(line)
-        else:
-            other_dlc_lines.append(line)
-            if not is_needed_in_own_dlc(wordinfo, line):
-                all_needed_there = False
+    lines = wordinfo.find_lines(need.table, need.text)
+    own_lines = [line for line in lines if line.dlc == need.dlc]
+    other_dlc_lines = [line for line in lines if line.dlc != need.dlc]
 
     prefix = f"Required entity `{need.text}` ({need.group})"
     if len(own_lines) > 1:
@@ -274,29 +259,23 @@ def check_need(wordinfo: WordInfo, need: Need) -> Issue | None:
         return None
     if len(other_dlc_lines) == 0:
         return Issue(Severity.ERROR, need.group, need.text, f"{prefix} has no actual matches in {need.table}")
-    if all_needed_there:
+    # Otherwise the "wrong DLC" warning is already reported for a line in the other DLC
+    if all(is_needed_in_own_dlc(wordinfo, line) for line in other_dlc_lines):
         return Issue(Severity.WARNING, need.group, need.text,
                      f"{prefix} has actual matches in {need.table} of other DLC(s) only: {format_items(other_dlc_lines, True)}")
     return None
 
 
 def is_needed_in_own_dlc(wordinfo: WordInfo, line: Line) -> bool:
-    for need in wordinfo.find_needs(line.table, line.key):
-        if need.dlc == line.dlc:
-            return True
-    return False
+    return any(need.dlc == line.dlc for need in wordinfo.find_needs(line.table, line.key))
 
 
 def format_items(items: list[Line] | list[Need], include_dlc: bool) -> str:
     """'text' (group[, DLC]), ... sorted."""
     ordered = sorted(items, key=lambda item: (item.dlc, item.group, item.text))
-    parts: list[str] = []
-    for item in ordered:
-        if include_dlc:
-            parts.append(f"'{item.text}' ({item.group}, {item.dlc})")
-        else:
-            parts.append(f"'{item.text}' ({item.group})")
-    return ", ".join(parts)
+    if include_dlc:
+        return ", ".join(f"'{item.text}' ({item.group}, {item.dlc})" for item in ordered)
+    return ", ".join(f"'{item.text}' ({item.group})" for item in ordered)
 
 
 def add_issue(issues: list[Issue], issue: Issue | None) -> None:
@@ -322,14 +301,14 @@ def build_plural_case_requirement(wordinfo: WordInfo, text: str, required: bool,
 def build_requirement(wordinfo: WordInfo, label: str, table: str, text: str, required: bool, own_dlc: str) -> Requirement:
     lines = wordinfo.find_lines(table, text)
 
-    status = Status.NOT_REQUIRED
-    if required:
+    if not required:
+        status = Status.NOT_REQUIRED
+    elif any(line.dlc == own_dlc for line in lines):
+        status = Status.OK
+    elif len(lines) > 0:
+        status = Status.OTHER_DLC
+    else:
         status = Status.MISSING
-        for line in lines:
-            status = Status.OTHER_DLC
-            if line.dlc == own_dlc:
-                status = Status.OK
-                break
 
     return Requirement(label, text, required, status, lines)
 
@@ -341,25 +320,24 @@ def build_requirement(wordinfo: WordInfo, label: str, table: str, text: str, req
 def build_needs(xml_entities: list[XmlEntity], wordinfo: WordInfo) -> list[Need]:
     """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
     the missing Plural line is reported by the Plural check."""
-    result: list[Need] = []
-    seen: set[tuple[str, str, str, str]] = set()
+    candidates: list[Need] = []
     for entity in xml_entities:
         if has_form(entity.forms, Form.CASE):
-            add_need(result, seen, Need(entity.dlc, TABLE_CASE, entity.group, entity.value))
+            candidates.append(Need(entity.dlc, TABLE_CASE, entity.group, entity.value))
         if has_form(entity.forms, Form.PLURAL):
-            add_need(result, seen, Need(entity.dlc, TABLE_PLURAL, entity.group, entity.value))
+            candidates.append(Need(entity.dlc, TABLE_PLURAL, entity.group, entity.value))
         if has_form(entity.forms, Form.PLURAL_CASE):
             plural_form = wordinfo.find_plural_form(entity.value, entity.dlc)
             if plural_form is not None:
-                add_need(result, seen, Need(entity.dlc, TABLE_CASE, entity.group, plural_form))
+                candidates.append(Need(entity.dlc, TABLE_CASE, entity.group, plural_form))
+
+    result: list[Need] = []
+    seen: set[Need] = set()
+    for need in candidates:
+        if need not in seen:
+            seen.add(need)
+            result.append(need)
     return result
-
-
-def add_need(needs: list[Need], seen: set[tuple[str, str, str, str]], need: Need) -> None:
-    need_id = (need.dlc, need.table, need.group, need.text)
-    if need_id not in seen:
-        seen.add(need_id)
-        needs.append(need)
 
 
 def get_lookup_candidates(text: str) -> list[str]:
@@ -377,18 +355,6 @@ def normalize_entity(text: str) -> str:
     return text.lower().strip()
 
 
-def add_to_index(index: dict, key: str, item: object) -> None:
-    if key not in index:
-        index[key] = []
-    index[key].append(item)
-
-
-def get_from_index(index: dict, key: str) -> list:
-    if key in index:
-        return index[key]
-    return []
-
-
 # ---------------------------------------------------------------------------
 # Reading files
 # ---------------------------------------------------------------------------
@@ -403,17 +369,13 @@ def read_dictionary_lines(dlc: str, table: str) -> list[Line]:
     block = 0
     group = UNDEFINED_GROUP_NAME
     with open(path, encoding="utf-8-sig") as file:
-        line_no = 0
-        for raw_line in file.readlines():
-            line_no += 1
+        for line_no, raw_line in enumerate(file, start=1):
             text = raw_line.strip()
             if text.startswith(GROUP_HEADER_PREFIX):
                 block += 1
                 group = text.removeprefix(GROUP_HEADER_PREFIX)
             elif text != "":
-                forms: list[str] = []
-                for form in text.split(";"):
-                    forms.append(form.strip())
+                forms = [form.strip() for form in text.split(";")]
                 result.append(Line(dlc, table, block, group, forms[0].lower(), forms, line_no))
     return result
 
@@ -499,7 +461,7 @@ def find_element_at_line(abs_path: Path, line: int) -> tuple[str, str | None]:
         start, end = line_ranges[index]
         if start <= line <= end:
             element = children[index]
-            text = element.text if element.text is not None else ""
+            text = element.text or ""
             if len(element) > 0 and text.strip() == "":
                 return element.tag, None
             return element.tag, text

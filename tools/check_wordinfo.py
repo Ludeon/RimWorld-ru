@@ -18,7 +18,7 @@ def main() -> None:
         for table in [TABLE_PLURAL, TABLE_CASE]:
             issues = detect_issues(wordinfo, dlc, table)
             print_issues(issues)
-            if count_errors(issues) > 0:
+            if any(issue.severity == Severity.ERROR for issue in issues):
                 has_error = True
 
     if has_error:
@@ -34,14 +34,6 @@ def print_issues(issues: list[Issue]) -> None:
             current_group = issue.group
             print(f"    Group {current_group}:")
         print(f"        {issue.severity.name}: {issue.message}")
-
-
-def count_errors(issues: list[Issue]) -> int:
-    count = 0
-    for issue in issues:
-        if issue.severity == Severity.ERROR:
-            count += 1
-    return count
 
 
 if __name__ == "__main__":
