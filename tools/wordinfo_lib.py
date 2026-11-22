@@ -1,126 +1,47 @@
-"""Логика словарей WordInfo (Case.txt / Plural.txt): какие сущности обязательны и чем они покрыты.
+"""WordInfo dictionaries (Case.txt / Plural.txt): which entities are required and which dictionary lines cover them.
 
-Используется CI-проверкой check_wordinfo.py и утилитами пополнения словарей.
-Функции с относительными путями рассчитаны на запуск из корня репозитория.
+Terms:
+    actual key      - the first form of a dictionary line (lowercase): what the game looks up
+    required entity - a translated string (lowercase) that must be covered by a dictionary line
+    table           - Case or Plural; "TableState" is one table of one DLC: its dictionary + required entities
+
+A dictionary line covers an entity if its key is the entity itself or one of its prefixes ending at a word
+boundary (see get_lookup_candidates, the logic of LanguageWorker_Russian.TryLookUp).
+
+Used by the CI check check_wordinfo.py and by dictionary tools. Relative paths assume the repository root
+as the current directory.
+
+Order in this file: data types, public API, then the helpers it calls (callee below caller).
 """
-from collections.abc import Iterator
+from __future__ import annotations
+
 import os
-import re
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from re import Pattern
-from helpers import get_xml_file_paths, DLC_DIR_NAMES
+
+from helpers import DLC_DIR_NAMES, get_xml_file_paths
+from wordinfo_rules import ENTITY_RULES, KEYED_GROUP, Form
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-GROUP_HEADER_PREFIX = '// '
-
+GROUP_HEADER_PREFIX = "// "
 UNDEFINED_GROUP_NAME = "Undefined"
 
-@dataclass
-class EntityPattern:
-    group: str
-    tag_pattern: Pattern[str]
+TABLE_CASE = "Case"
+TABLE_PLURAL = "Plural"
+TABLE_CASE_PLURAL = "Case (мн. ч.)"
 
-main_label_pattern = re.compile(r"^\w+\.label$") # excluding debug defs
 
-CASE_ENTITY_PATTERNS = [
-    EntityPattern("AbilityDef", re.compile(r"\.(label|verbProperties\.label)$")), # Keyed: CannotUseAbility, UsingVerb, UsingVerbNoTarget, AbilityReadyText, AbilityNeurotrainerUsed, PsycastNeurotrainerUseLabel, PsycastNeurotrainerAbilityAlreadyLearned, {ABILITY} in PsylinkTooLowForGainAbility and AbilityIdeoConvertBreakdownUsingAbility
-    EntityPattern("BodyDef", re.compile(r"\.customLabel$")),            # Body part: {1} in HediffDef.labelNounPretty, Keyed MissingPartWithLabel, {2} in IncidentDef Disease_OrganDecay.letterText
-    EntityPattern("BodyPartDef", re.compile(r"\.(label)$")),            # Same as BodyDef.customLabel above
-    EntityPattern("ChemicalDef", main_label_pattern),     # Keyed: LetterDrugBinge, LetterLabelDrugBinge, LetterNewlyAddicted, LetterLabelNewlyAddicted, DrugEffectMultiplier, AddictionChanceFactor and neighbouring Gene*/Overdose*/Tolerance* keys, GeneDefChemicalNeedDurationDesc, {CHEMICAL_label} in ChemicalDependency
-    EntityPattern("DamageDef", main_label_pattern),       # Keyed: {DAMAGE_label} in DamageFactor, DamageFactorWeakness, DamageFactorResistance
-    # pawnsPlural: {2} in FactionDef.messageDefendersAttacking, Keyed AlertHostilesWakingUpDesc, AlertNoBabyFeederDesc, CaravanDemand, LetterBossgroupArrived, MessageAnimalIsVeneratedForAllColonists, NoColonistWithSkillTip etc., rules [asker_faction_pawnsPlural]/[enemyFaction_pawnsPlural] in QuestScriptDef;
-    # pawnSingular: Keyed CommandBedSetOwnerDesc, RemainX, LetterChildLegalStatus;
-    # royalFavorLabel: Keyed {FACTION_royalFavorLabel}/{FAVOR} (AcceptRoyalFavorDesc, NotEnoughFavor, ReturnAllPermits_*...), Reward_RoyalFavor, RoyalFavorTip, rules [*_royalFavorLabel];
-    # leaderTitle(Female): rules [asker_faction_leaderTitle]/[enemyFaction_leaderTitle] in QuestScriptDef (Royalty)
-    EntityPattern("FactionDef", re.compile(r"\.(pawnsPlural|pawnSingular|royalFavorLabel|leaderTitle|leaderTitleFemale)$")),
-    EntityPattern("GameConditionDef", main_label_pattern),     # Keyed: StatsReport_MultiplierFor (noxious haze, drought, toxic fallout)
-    EntityPattern("GeneDef", main_label_pattern),              # Keyed: MessageGeneMissingPrerequisite
-    EntityPattern("HediffDef", re.compile(r"^\w+\.(label|overrideLabel)$")),   # Keyed: AlreadyHasHediff, RemovePart, HealingHealHediff, LetterDisease_Blocked, {HEDIFF} in MessageSuccessfullyRemovedHediff, {IMPLANT} in RoyalImplantIllegalUseWarning, StatsReport_MultiplierFor (shambler corpse)
-    EntityPattern("HediffDef", re.compile(r"\.comps\.\w+\.permanentLabel$")),                 # same as above
-    EntityPattern("HediffDef", re.compile(r"\.labelNoun$")),    # Rule [CULPRITHEDIFF_labelNoun] in RulePackDef Transition_Died/Transition_Downed (RulePacks_Transitions.xml)
-    EntityPattern("HediffDef", re.compile(r"\.tools\.\w+\.label$")),    # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs
-    EntityPattern("IssueDef", main_label_pattern),                      # Keyed: {PRECEPT} in MessageRitualMissingTarget, MessageBuildingMissingRitual
-    EntityPattern("MapGeneratorDef", main_label_pattern),               # Keyed: CannotUseReason_PocketMap, CommandViewPocketMapLabel, CommandViewPocketMapDesc, ExitPortal
-    # label: Keyed {MEME} in CannotRemoveMemeRequired(Player); worshipRoomLabel: rule [altarRoomLabel] (RulePacks_Ideo_Description.xml), Keyed CleanRoom;
-    # member (follower name): no lookup currently, but possible to add it
-    EntityPattern("MemeDef", re.compile(r"\.(label|worshipRoomLabel|member)$")),
-    EntityPattern("MutantDef", re.compile(r"\.(label|labelNoLocation)$")),    # label: Keyed {KINDLABEL} in PawnCount, {0} in SourceToolLabel; tools.*.labelNoLocation: no lookup found, check if can be used for combat logs
-    EntityPattern("OrderedTakeGroupDef", main_label_pattern),    # Keyed: {1_plural} in MaxPickUpAllowed (the plural form is declined)
-    EntityPattern("PawnCapacityDef", re.compile(r"\.(label|labelDrones|labelMechanoids|labelAnomalyEntity)$")),    # label: Keyed RequiredCapacity; labelDrones/labelMechanoids/labelAnomalyEntity: can use for combat logs
-    # Keyed: PawnsKilled, PawnCount, MechCarrierRelease, MechCarrierDesc, AlertWarqueenHasLowResources, Summon/CannotSummon and many others...
-    # DefInjected IncidentDef HerdMigration.letterText; rules [lodgersPawnKind_label(Plural)]; plus any {X_labelShort} of unnamed animals
-    EntityPattern("PawnKindDef", re.compile(r"\.(label|labelMale|labelFemale|labelPlural|labelMalePlural|labelFemalePlural)$")),
-    EntityPattern("PlanetLayerDef", main_label_pattern),                # Keyed: {LAYER}/{LAYER_label} in QuestRequiredLayer, CannotPerformPlanetLayer, ThisWillNotAffectLayer, CannotAcceptQuestFromLayer, CantStartRitualLayer, WorldSelectLayer, TransportPodDestinationNoPath; CannotFunctionOnLayer
-    EntityPattern("PreceptDef", re.compile(r"IdeoRole_.*?\.label$")),   # Ideology leader title: rules [asker_faction_leaderTitle]/[enemyFaction_leaderTitle] in QuestScriptDef (Royalty)
-    EntityPattern("RoomRoleDef", main_label_pattern),                   # Keyed: CleanRoom, NotInRoomRole; rule [altarRoomLabel] (worship room)
-    EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),    # Keyed: {TITLE} in LetterGainedRoyalTitle, Reward_Title, PsycastIsIllegal, RequestChangeRoyalHeir, QuestThroneRoomRequirementsUnsatisfied...
-    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # The scenario's xenotypeCounts/mutantCounts description is substituted into {KINDLABEL} of the PawnCount key
-    EntityPattern("SitePartDef", main_label_pattern),       # Keyed: ApproachSite, ApproachingSite, {CAMP_label} in MessageCampDetected; DefInjected SitePartDef.approachOrderString/approachingReportString
-    EntityPattern("SkillDef", main_label_pattern),          # Keyed: PassionModAdd, PassionModDrop, {SKILL} in DeathrestLostSkill; DefInjected GeneTemplateDef Aptitude*.description
-    EntityPattern("StyleCategoryDef", main_label_pattern),  # Keyed: OverriddenByStyle
-    EntityPattern("TerrainDef", main_label_pattern),        # Keyed: MessageCannotBePlacedOn
-    EntityPattern("ThingDef", main_label_pattern),          # The most common entity: Keyed RecipeMake, RemoveSliderText, CorpseLabel, MeatLabel, {0} in SourceToolLabel, {AMMO_label} in Reload*, and many others
-    EntityPattern("ThingDef", re.compile(r"\.meatLabel$")), # Label of generated meat: declined in the same places as ThingDef.label (recipes, {TargetA}, FloatMenu etc.)
-    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),                 # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc
-    EntityPattern("ThingDef", re.compile(r"\.comps\.CompBiosculpterPod_\w+\.label$")),   # Biosculpter cycle: {CYCLE} in Biosculpter*Message, BiosculpterPodCycleStandby, OnCompletionOfCycle, BiosculpterNoCoditionsToHeal; {0} in BiosculpterPodCycleCommand, BiosculpterCannotStartCycle, EnterBiosculpterPod
-    EntityPattern("ThingDef", re.compile(r"\.tools\.\w+\.label$")),                      # Attack "tool" label; goes to {1} of SourceToolLabel and to [TOOL_label] in combat logs, can add lookup there
-    EntityPattern("ToolCapacityDef", main_label_pattern),                                # No lookup currently. Can add it for combat logs
-    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),         # Keyed: {CHARGENOUN} in Stat_Thing_ReloadPerCharge_Name/_Desc (same as ThingDef chargeNoun)
-    EntityPattern("WorldObjectDef", main_label_pattern),                                 # Keyed: VisitEscapeShip, VisitPeaceTalks, CaravanVisiting, LetterCaravanEnteredMap ({1_definite}), LetterLabelCaravanEnteredMap, GiveToCaravan
-    EntityPattern("XenotypeDef", main_label_pattern),                                    # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("Keyed", re.compile(r"^Animal$")),                          # Keyed: CommandBedSetOwnerDesc (bed for an animal)
-    EntityPattern("Keyed", re.compile(r"^CaravanLeaderCaravanName$")),        # Keyed: GiveToCaravan (caravan name "Name's caravan")
-    EntityPattern("Keyed", re.compile(r"^NamedXenogerm$")),                   # Keyed: InspectGenesDesc ({0_labelShort} of a xenogerm)
-    EntityPattern("Keyed", re.compile(r"^(GenepackPlural|XenotypeName)$")),   # Keyed: CannotSaveXenogermTemplate
-    EntityPattern("Keyed", re.compile(r"^(Slave|Colonist)$")),                # Keyed: RemainX, LetterChildLegalStatus ({0_legalStatus})
-    EntityPattern("Keyed", re.compile(r"^AreaLower$")),                       # Keyed: {1} in CannotGenericWork, PrioritizeGeneric, UsingVerb; DefInjected JobDef.reportString ({TargetA} when the target is a cell)
-    EntityPattern("Keyed", re.compile(r"^Quadrum(Aprimay|Jugust|Septober|Decembary)$")),    # Keyed: {1} in DateReadout, FullDate, SeasonFullDate (Dates.xml)
-    EntityPattern("Keyed", re.compile(r"^Season(Permanent)?(Spring|Summer|Fall|Winter)$")), # Keyed: {1} in SeasonFullDate (Dates.xml)
-    EntityPattern("Keyed", re.compile(r"^Location$")),                                                  # Label of a cell target (TargetInfo.Label): Keyed {TARGETLABEL} in DoWorkAtThing, {1} in UsingVerb
-    EntityPattern("Keyed", re.compile(r"^(AnimalsLower|RelicLower|RelicsLower|ItemsLower|People)$")),   # Keyed: {1} in ChooseThingsDesc, MessageNewColonyMax
-    EntityPattern("Keyed", re.compile(r"^(Male|Female|All)$")),                                         # The plural form is declined: {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
-    EntityPattern("Keyed", re.compile(r"^(FertilityLower|TemperatureLower|LightLower|FleshConsumption)$")),    # Keyed: StatsReport_MultiplierFor
-]
+# ---------------------------------------------------------------------------
+# Data types
+# ---------------------------------------------------------------------------
 
-PLURAL_ENTITY_PATTERNS = [
-    EntityPattern("MemeDef", re.compile(r"\.member$")),             # RoleBelieverCountDesc, MessageWarningPlayerDesignatedMining/TreeChopped and {IDEO_memberNamePlural}
-    EntityPattern("OrderedTakeGroupDef", main_label_pattern),       # Keyed: {1_plural} in MaxPickUpAllowed
-    EntityPattern("RoyalTitleDef", re.compile(r"\.(label|labelFemale)$")),    # Keyed: {TITLE} in LetterLawViolationDetectedForbiddenThingUse
-    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("ThingDef", re.compile(r"^(?!Filth_)\w+\.label$")),               # Keyed: DeepDrillExhausted, CommandAutoLoad, {ANIMALDEF_labelPlural} in PenCapacityDesc, and many others
-    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),            # Keyed: {CHARGENOUN_plural} in Stat_Thing_Reload* and StatsReport_ReloadRemainingChargesMultipler
-    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),    # Keyed: {CHARGENOUN_plural} (same as ThingDef chargeNoun)
-    EntityPattern("XenotypeDef", main_label_pattern),                               # Keyed: {KINDLABEL} in PawnCount
-    EntityPattern("Keyed", re.compile(r"^(Male|Female)$")),                         # {GENDER} in PreceptDef ApparelDesired_*.description, {0} in GameConditionDef PsychicSuppression.description/letterText
-]
-
-# Entities that are first put into the plural (nested {lookup: {lookup: X; Plural; 1}; Case; N}, or Pluralize in the game code: {X_plural}, {X_labelPlural}, etc.)
-# and whose plural form is then declined (lookup in Case, or Pluralize(label, count), which internally takes Case column 1 of the plural form to agree with a number).
-PLURAL_CASE_ENTITY_PATTERNS = [
-    EntityPattern("OrderedTakeGroupDef", main_label_pattern),       # Code: {1_plural} -> lookup Case in MaxPickUpAllowed
-    # Code (labelPlural is empty -> Pluralize(label)): {0} in PawnsKilled, DefInjected IncidentDef HerdMigration.letterText, MechCarrierRelease/MechCarrierDesc/MechCarrierAutofillDesc,
-    # rule [lodgersPawnKind_labelPlural], {ANIMALKIND_labelPlural} in TileMutatorDef AnimalHabitat.description; nested lookup: {ANIMALKIND_label} in Keyed AnimalHabitat;
-    # Pluralize(label, count): {KINDLABEL} in PawnCount, "N <animals>" in raid/threat lists and manhunter site labels. Also matches lifeStages.*.label(Male|Female)
-    EntityPattern("PawnKindDef", re.compile(r"\.(label|labelMale|labelFemale)$")),
-    EntityPattern("MutantDef", main_label_pattern),                 # Nested lookup: {KINDLABEL} in PawnCount
-    EntityPattern("ScenarioDef", re.compile(r"\.(xenotypeCounts|mutantCounts)\.\d+\.description$")),    # Nested lookup: {KINDLABEL} in PawnCount
-    # Nested lookup: {0} in ItemQuantityTooltip, TileMutatorDef PlantGrove/WildPlants/WildTropicalPlants.description;
-    # code: {ANIMALDEF_labelPlural} in PenCapacityDesc, {BUILDING_labelPlural} in CannotAssignBedCannotBindToMoreBuildings, {0} in DeepDrillExhausted, CommandAutoLoad, LoadTransporters;
-    # Pluralize(label, count): plant count in growing zone inspect string, building counts in mech cluster quest description
-    EntityPattern("ThingDef", re.compile(r"^(?!Filth_)\w+\.label$")),
-    EntityPattern("ThingDef", re.compile(r"\.comps\.\w+\.chargeNoun$")),            # Code: {CHARGENOUN_plural} in Stat_Thing_Reload* and StatsReport_ReloadRemainingChargesMultipler
-    EntityPattern("WeaponTraitDef", re.compile(r"\.abilityProps\.chargeNoun$")),    # Code: {CHARGENOUN_plural} (same as ThingDef chargeNoun)
-    EntityPattern("XenotypeDef", main_label_pattern),                               # Nested lookup: {KINDLABEL} in PawnCount
-    EntityPattern("Keyed", re.compile(r"^Colonist$")),                              # Pluralize(Colonist, count) for a mutant count without description -> {KINDLABEL} in PawnCount
-    EntityPattern("Keyed", re.compile(r"^(Male|Female|All)$")),                     # Nested lookup: {GENDER} in PreceptDef ApparelDesired_*.description (All for Gender.None), {0} in GameConditionDef PsychicSuppression.description/letterText
-    EntityPattern("Keyed", re.compile(r"^Deity$")),                                 # Pluralize(Deity, count): {DEITYNOUN} in DeitiesRequired
-]
+class WordInfoError(Exception):
+    """An error with a message meant for a translator."""
 
 
 @dataclass
@@ -129,10 +50,122 @@ class EntitiesGroup:
     entities: set[str]
 
 
+@dataclass
+class DictionaryEntry:
+    """One line of Case.txt / Plural.txt."""
+    group: str
+    key: str            # forms[0] in lowercase, like LanguageWordInfo
+    forms: list[str]
+    line_no: int        # 1-based
+
+
+@dataclass
+class DictionaryBlock:
+    """Lines under one "// Group" header. The same group name may occur in several blocks."""
+    name: str
+    entries: list[DictionaryEntry]
+
+
+class WordInfoDictionary:
+    """A parsed Case.txt or Plural.txt."""
+
+    def __init__(self, path: str, blocks: list[DictionaryBlock]):
+        self.path: str = path
+        self.blocks: list[DictionaryBlock] = blocks
+        self.entries_by_key: dict[str, DictionaryEntry] = {}
+        for block in blocks:
+            for entry in block.entries:
+                if entry.key not in self.entries_by_key:
+                    self.entries_by_key[entry.key] = entry
+
+    def get_key_groups(self) -> list[EntitiesGroup]:
+        """For every block: the set of its keys."""
+        result: list[EntitiesGroup] = []
+        for block in self.blocks:
+            group = EntitiesGroup(block.name, set())
+            for entry in block.entries:
+                group.entities.add(entry.key)
+            result.append(group)
+        return result
+
+    def find_entry(self, key: str) -> DictionaryEntry | None:
+        """The first line with this key."""
+        if key in self.entries_by_key:
+            return self.entries_by_key[key]
+        return None
+
+
+class TableState:
+    """One table (Case or Plural) of one DLC: what the dictionary has and what is required."""
+
+    def __init__(self, dlc_name: str, table: str, dictionary: WordInfoDictionary, required_groups: list[EntitiesGroup]):
+        self.dlc_name: str = dlc_name
+        self.table: str = table
+        self.dictionary: WordInfoDictionary = dictionary
+        self.actual_groups: list[EntitiesGroup] = dictionary.get_key_groups()
+        self.required_groups: list[EntitiesGroup] = required_groups
+        self._required_index: dict[str, list[Match]] | None = None
+
+    def get_required_index(self) -> dict[str, list[Match]]:
+        """Lookup candidate -> required entities that have this candidate. Built on first use."""
+        if self._required_index is None:
+            self._required_index = build_required_index(self)
+        return self._required_index
+
+
+@dataclass
+class XmlEntity:
+    """A translated string that needs some dictionary forms."""
+    group: str
+    tag: str
+    value: str          # normalized
+    forms: Form
+
+
+class DlcXml:
+    """Translation XML of one DLC, as far as the rules are concerned."""
+
+    def __init__(self, entities: list[XmlEntity], tags_by_group: dict[str, set[str]]):
+        self.entities: list[XmlEntity] = entities
+        self.tags_by_group: dict[str, set[str]] = tags_by_group
+
+    def get_group_tags(self, group: str) -> set[str]:
+        if group in self.tags_by_group:
+            return self.tags_by_group[group]
+        return set()
+
+
+@dataclass
+class DlcSources:
+    """Everything read from the files of one DLC."""
+    name: str
+    case_dictionary: WordInfoDictionary
+    plural_dictionary: WordInfoDictionary
+    xml: DlcXml
+
+
+@dataclass
+class DlcWordInfo:
+    name: str
+    plural: TableState
+    case: TableState
+    xml: DlcXml
+    plural_dictionaries: list[WordInfoDictionary]   # where to look for plural forms: own DLC first, then the others
+
+
+@dataclass
+class Match:
+    dlc: str
+    group: str
+    text: str       # the matched actual key or required entity
+    exact: bool     # False - the match is by a prefix only
+
+
 class Severity(Enum):
     ERROR = 0
     WARNING = 1
     INFO = 2
+
 
 @dataclass
 class Issue:
@@ -142,271 +175,462 @@ class Issue:
     message: str
 
 
-@dataclass
-class WordInfoCollection:
-    dlc_name: str
-    actual_groups: list[EntitiesGroup]
-    required_groups: list[EntitiesGroup]
+class Status(Enum):
+    NOT_REQUIRED = "NOT_REQUIRED"
+    OK = "OK"                   # matched in its own DLC
+    OTHER_DLC = "OTHER_DLC"     # matched in other DLCs only (CI WARNING)
+    MISSING = "MISSING"         # no matches (CI ERROR)
+    PENDING = "PENDING"         # the plural form is unknown until there is a Plural line
+    NOT_ENTITY = "NOT_ENTITY"   # a list field (<li>)
 
 
 @dataclass
-class DlcWordInfo:
-    name: str
-    plural: WordInfoCollection
-    case: WordInfoCollection
+class Requirement:
+    table: str
+    entity: str | None
+    required: bool
+    status: Status
+    matches: list[Match] = field(default_factory=list)
 
-
-def load_dlc_wordinfo(dlc_name: str) -> DlcWordInfo:
-    case_path = dlc_case_path(dlc_name)
-    plural_path = dlc_plural_path(dlc_name)
-    definjected_path = dlc_definjected_path(dlc_name)
-    keyed_path = dlc_keyed_path(dlc_name)
-
-    plural_actual_groups = get_wordinfo_entities(plural_path, index = 0)
-    plural_required_groups = get_xml_entities(PLURAL_ENTITY_PATTERNS, definjected_path, keyed_path)
-
-    case_actual_groups = get_wordinfo_entities(case_path, index = 0)
-    case_required_xml_groups = get_xml_entities(CASE_ENTITY_PATTERNS, definjected_path, keyed_path)
-    case_required_plural_groups = get_wordinfo_entities(plural_path, index = 1)
-    case_required_groups = merge(case_required_xml_groups, case_required_plural_groups)
-
-    return DlcWordInfo(
-        name=dlc_name,
-        plural=WordInfoCollection(dlc_name, plural_actual_groups, plural_required_groups),
-        case=WordInfoCollection(dlc_name, case_actual_groups, case_required_groups),
-    )
-
-
-def detect_all_issues(wordinfo_collection_name: str, collection: WordInfoCollection, other_dlc_collections: list[WordInfoCollection]) -> list[Issue]:
-    issues = list()
-    actual_groups = collection.actual_groups
-    required_groups = collection.required_groups
-
-    for actual_group in actual_groups:
-        for actual_entity in actual_group.entities:
-            other_group_matches = list()
-            own_group_matches = list()
-            for required_group in required_groups:
-                for required_entity in required_group.entities:
-                    if is_match(actual_entity, required_entity):
-                        if required_group.name == actual_group.name:
-                            own_group_matches.append(f"'{required_entity}' ({required_group.name})")
-                        else:
-                            other_group_matches.append(f"'{required_entity}' ({required_group.name})")
-
-            if len(own_group_matches) == 0:
-                if len(other_group_matches) > 0:
-                    issues.append(Issue(Severity.WARNING, group=actual_group.name, entity=actual_entity, message=f"Actual {wordinfo_collection_name} entity `{actual_entity}` ({actual_group.name}) matches required entity(es) in another group(s): {', '.join(other_group_matches)}"))
-                    continue
-
-                other_dlc_matches = find_required_matches_in_other_dlcs(actual_entity, other_dlc_collections)
-                if len(other_dlc_matches) > 0:
-                    issues.append(Issue(Severity.WARNING, group=actual_group.name, entity=actual_entity, message=f"Actual {wordinfo_collection_name} entity `{actual_entity}` ({actual_group.name}) is in wrong DLC, it matches required entity(es) in other DLC(s): {', '.join(other_dlc_matches)}"))
-                else:
-                    issues.append(Issue(Severity.ERROR, group=actual_group.name, entity=actual_entity, message=f"Actual {wordinfo_collection_name} entity `{actual_entity}` does not match any required entity"))
-
-    for required_group in required_groups:
-        for required_entity in required_group.entities:
-            found_matches = list()
-            for actual_group in actual_groups:
-                matching_actual_entity = find_actual_match(required_entity=required_entity, actual_entities=actual_group.entities)
-                if(matching_actual_entity != None):
-                    found_matches.append(f"'{matching_actual_entity}' ({actual_group.name})")
-
-            if len(found_matches) == 0:
-                other_dlc_matches = find_actual_matches_in_other_dlcs(required_entity, other_dlc_collections)
-                if len(other_dlc_matches) == 0:
-                    issues.append(Issue(Severity.ERROR, group=required_group.name, entity=required_entity, message=f"Required entity `{required_entity}` ({required_group.name}) has no actual matches in {wordinfo_collection_name}"))
-                elif all(is_required_in_own_dlc for _, is_required_in_own_dlc in other_dlc_matches):
-                    # Otherwise the "wrong DLC" warning is already reported for the actual entity in the other DLC
-                    issues.append(Issue(Severity.WARNING, group=required_group.name, entity=required_entity, message=f"Required entity `{required_entity}` ({required_group.name}) has actual matches in {wordinfo_collection_name} of other DLC(s) only: {', '.join(match for match, _ in other_dlc_matches)}"))
-            elif len(found_matches) > 1:
-                issues.append(Issue(Severity.INFO, group=required_group.name, entity=required_entity, message=f"Required entity `{required_entity}` ({required_group.name}) has {len(found_matches)} actual matches in {wordinfo_collection_name}: {', '.join(found_matches)}"))
-
-    return issues
-
-
-def find_required_matches_in_other_dlcs(actual_entity: str, other_dlc_collections: list[WordInfoCollection]) -> list[str]:
-    matches = list()
-    for other in other_dlc_collections:
-        for required_group in other.required_groups:
-            for required_entity in required_group.entities:
-                if is_match(actual_entity, required_entity):
-                    matches.append(f"'{required_entity}' ({required_group.name}, {other.dlc_name})")
-
-    return matches
-
-
-def find_actual_matches_in_other_dlcs(required_entity: str, other_dlc_collections: list[WordInfoCollection]) -> list[tuple[str, bool]]:
-    """Returns matches with flags whether the matching actual entity is also required in its own DLC"""
-    matches = list()
-    for other in other_dlc_collections:
-        for actual_group in other.actual_groups:
-            matching_actual_entity = find_actual_match(required_entity=required_entity, actual_entities=actual_group.entities)
-            if matching_actual_entity != None:
-                is_required_in_own_dlc = any(is_match(matching_actual_entity, entity) for group in other.required_groups for entity in group.entities)
-                matches.append((f"'{matching_actual_entity}' ({actual_group.name}, {other.dlc_name})", is_required_in_own_dlc))
-
-    return matches
-
-
-def get_wordinfo_entities(wordinfo_file_path: str, index: int) -> list[EntitiesGroup]:
-    result = []
-    current_group_name = UNDEFINED_GROUP_NAME
-    current_group_entities = set()
-
-    if not os.path.isfile(wordinfo_file_path):
-        return result
-
-    with open(wordinfo_file_path, encoding='utf-8-sig') as f:
-        for line in f.readlines():
-            line = line.strip()
-
-            if(line.startswith(GROUP_HEADER_PREFIX)):
-                result.append(EntitiesGroup(current_group_name, current_group_entities))
-                current_group_entities = set()
-                current_group_name = line.removeprefix(GROUP_HEADER_PREFIX)
-            elif not line:
-                continue
-            else:
-                current_group_entities.add(line.split(';')[index].strip().lower())
-
-    result.append(EntitiesGroup(current_group_name, current_group_entities))
-
-    return result
-
-
-def merge(groups_left: list[EntitiesGroup], groups_right: list[EntitiesGroup]) -> list[EntitiesGroup]:
-    merged = dict[str, EntitiesGroup]()
-
-    for group in groups_left + groups_right:
-        merged_group = merged.setdefault(group.name, EntitiesGroup(name=group.name, entities=set()))
-        merged_group.entities |= group.entities
-
-    return list(merged.values())
-
-
-def get_xml_entities(entityPatterns: list[EntityPattern], definjected_folder: str, keyed_folder: str) -> list[EntitiesGroup]:
-    entity_groups = dict[str, EntitiesGroup]()
-
-    for entityPattern in entityPatterns:
-        folder = keyed_folder if entityPattern.group == "Keyed" else os.path.join(definjected_folder, entityPattern.group)
-
-        group = entity_groups.setdefault(entityPattern.group, EntitiesGroup(name=entityPattern.group, entities=set()))
-
-        for xml_file in get_xml_file_paths(folder):
-            collect_entities_from_xml(entityPattern, xml_file, group.name, group.entities)
-
-    return list(entity_groups.values())
-
-
-def collect_entities_from_xml(entityPattern: EntityPattern, xml_file_path: str, group: str, entities: set[str]):
-    tree = ET.parse(xml_file_path)
-    for elem in tree.iter():
-        if elem.text is not None and is_entity_tag(entityPattern, group, elem.tag):
-            entities.add(elem.text.lower().strip())  # Like LanguageWorker_Russian.TryLookUp
-
-
-def is_entity_tag(entityPattern: EntityPattern, group: str, def_injected_tag: str) -> bool:
-    return entityPattern.group == group and entityPattern.tag_pattern.search(def_injected_tag)
-
-
-def find_actual_match(actual_entities: set[str], required_entity: str) -> str:
-    for candidate in get_lookup_candidates(required_entity):
-        if candidate in actual_entities:
-            return candidate
-
-    return None
-
-
-def is_match(actual_entity: str, required_entity: str) -> bool:
-    return actual_entity in get_lookup_candidates(required_entity)
-
-
-def get_lookup_candidates(required_entity: str) -> Iterator[str]:
-    # Logic from LanguageWorker_Russian.TryLookup
-    num = len(required_entity)
-    while num > 0:
-        yield required_entity[:num]
-        num = required_entity.rfind(' ', 0, num)
-
-
-def dlc_case_path(dlc_name: str) -> str:
-    return os.path.join(dlc_name, 'WordInfo', 'Case.txt')
-
-
-def dlc_plural_path(dlc_name: str) -> str:
-    return os.path.join(dlc_name, 'WordInfo', 'Plural.txt')
-
-
-def dlc_definjected_path(dlc_name: str) -> str:
-    return os.path.join(dlc_name, 'DefInjected')
-
-
-def dlc_keyed_path(dlc_name: str) -> str:
-    return os.path.join(dlc_name, 'Keyed')
-
-
-# ---------------------------------------------------------------------------
-# Полные записи словаря
-# ---------------------------------------------------------------------------
-
-class WordInfoError(Exception):
-    """Ошибка с понятным переводчику текстом."""
-
-
-@dataclass
-class WordInfoRecord:
-    group: str
-    key: str            # forms[0] в нижнем регистре, как в LanguageWordInfo
-    forms: list[str]
-    line_no: int        # с 1
-
-
-def read_wordinfo_records(wordinfo_file_path: str) -> list[WordInfoRecord]:
-    """Все записи словаря с группой, формами и номером строки. Нет файла — пустой список."""
-    result = []
-    current_group_name = UNDEFINED_GROUP_NAME
-
-    if not os.path.isfile(wordinfo_file_path):
-        return result
-
-    with open(wordinfo_file_path, encoding='utf-8-sig') as f:
-        for line_no, line in enumerate(f.readlines(), start=1):
-            line = line.strip()
-
-            if line.startswith(GROUP_HEADER_PREFIX):
-                current_group_name = line.removeprefix(GROUP_HEADER_PREFIX)
-            elif line:
-                forms = [form.strip() for form in line.split(';')]
-                result.append(WordInfoRecord(current_group_name, forms[0].lower(), forms, line_no))
-
-    return result
-
-
-# ---------------------------------------------------------------------------
-# Поиск сущности по файлу и строке
-# ---------------------------------------------------------------------------
 
 @dataclass
 class LocatedEntity:
     dlc: str
-    group: str          # тип дефа или "Keyed"
+    group: str          # def type or KEYED_GROUP
     tag: str
-    value: str | None   # None — списковое поле (<li>), сущностью быть не может
-    file: str           # путь относительно корня репозитория
+    value: str | None   # None - a list field (<li>), cannot be an entity
+    file: str           # path relative to the repository root
     line: int
 
 
+# ---------------------------------------------------------------------------
+# Public API: loading
+# ---------------------------------------------------------------------------
+
+def load_all_dlcs() -> dict[str, DlcWordInfo]:
+    """Reads the files of all DLCs first: a plural form may come from Plural.txt of another DLC."""
+    sources: list[DlcSources] = []
+    for dlc_name in DLC_DIR_NAMES:
+        sources.append(read_dlc_sources(dlc_name))
+
+    result: dict[str, DlcWordInfo] = {}
+    for dlc_sources in sources:
+        result[dlc_sources.name] = build_dlc_wordinfo(dlc_sources, sources)
+    return result
+
+
+def read_dlc_sources(dlc_name: str) -> DlcSources:
+    return DlcSources(
+        name=dlc_name,
+        case_dictionary=read_dictionary(dlc_case_path(dlc_name)),
+        plural_dictionary=read_dictionary(dlc_plural_path(dlc_name)),
+        xml=read_dlc_xml(dlc_name),
+    )
+
+
+def build_dlc_wordinfo(dlc_sources: DlcSources, all_sources: list[DlcSources]) -> DlcWordInfo:
+    entities = dlc_sources.xml.entities
+    plural_dictionaries = get_plural_dictionaries(dlc_sources.name, all_sources)
+
+    plural_required = select_required_groups(entities, Form.PLURAL)
+    case_required = merge_groups(select_required_groups(entities, Form.CASE), select_plural_case_groups(entities, plural_dictionaries))
+
+    return DlcWordInfo(
+        name=dlc_sources.name,
+        plural=TableState(dlc_sources.name, TABLE_PLURAL, dlc_sources.plural_dictionary, plural_required),
+        case=TableState(dlc_sources.name, TABLE_CASE, dlc_sources.case_dictionary, case_required),
+        xml=dlc_sources.xml,
+        plural_dictionaries=plural_dictionaries,
+    )
+
+
+def get_plural_dictionaries(own_dlc: str, all_sources: list[DlcSources]) -> list[WordInfoDictionary]:
+    """Own DLC first, then the others in load order."""
+    result: list[WordInfoDictionary] = []
+    for dlc_sources in all_sources:
+        if dlc_sources.name == own_dlc:
+            result.append(dlc_sources.plural_dictionary)
+    for dlc_sources in all_sources:
+        if dlc_sources.name != own_dlc:
+            result.append(dlc_sources.plural_dictionary)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Public API: CI check of a whole table
+# ---------------------------------------------------------------------------
+
+def detect_all_issues(state: TableState, other_states: list[TableState]) -> list[Issue]:
+    issues: list[Issue] = []
+
+    for group in state.actual_groups:
+        for key in sorted(group.entities):
+            issue = check_actual_key(key, group.name, state, other_states)
+            if issue is not None:
+                issues.append(issue)
+
+    for group in state.required_groups:
+        for entity in sorted(group.entities):
+            issue = check_required_entity(entity, group.name, state, other_states)
+            if issue is not None:
+                issues.append(issue)
+
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# Public API: one entity
+# ---------------------------------------------------------------------------
+
 def locate_entity(path: str, line: int) -> LocatedEntity:
-    rel_path = _repo_relative_path(path)
-    dlc, group = _dlc_and_group_from_path(rel_path)
-    tag, value = _element_at_line(REPO_ROOT / rel_path, line)
+    rel_path = get_repo_relative_path(path)
+    dlc, group = get_dlc_and_group(rel_path)
+    finder = ElementAtLineFinder(line)
+    tag, value = finder.find(REPO_ROOT / rel_path)
     return LocatedEntity(dlc, group, tag, value, rel_path, line)
 
 
-def _repo_relative_path(path: str) -> str:
-    abs_path = os.path.abspath(path if os.path.isabs(path) else REPO_ROOT / path)
+def requirements_for(dlc: str, group: str, tag: str, value: str | None, dlcs: dict[str, DlcWordInfo] | None = None) -> list[Requirement]:
+    if value is None:
+        return [Requirement(table="—", entity=None, required=False, status=Status.NOT_ENTITY)]
+
+    if dlcs is None:
+        dlcs = load_all_dlcs()
+
+    entity = normalize_entity(value)
+    forms = get_entity_forms(group, tag, dlcs[dlc].xml.get_group_tags(group))
+    case_states = get_case_states(dlcs)
+    plural_states = get_plural_states(dlcs)
+
+    return [
+        build_requirement(TABLE_CASE, entity, has_form(forms, Form.CASE), dlc, case_states),
+        build_requirement(TABLE_PLURAL, entity, has_form(forms, Form.PLURAL), dlc, plural_states),
+        build_plural_case_requirement(entity, has_form(forms, Form.PLURAL_CASE), dlc, dlcs, case_states),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# CI checks of single keys and entities
+# ---------------------------------------------------------------------------
+
+def check_actual_key(key: str, group_name: str, state: TableState, other_states: list[TableState]) -> Issue | None:
+    """A dictionary line must cover some required entity of its own group and DLC."""
+    matches = find_required_matches(key, state)
+    for match in matches:
+        if match.group == group_name:
+            return None
+
+    table = state.table
+    if len(matches) > 0:
+        return Issue(Severity.WARNING, group_name, key,
+                     f"Actual {table} entity `{key}` ({group_name}) matches required entity(es) in another group(s): {format_matches(matches, False)}")
+
+    other_dlc_matches: list[Match] = []
+    for other_state in other_states:
+        other_dlc_matches.extend(find_required_matches(key, other_state))
+
+    if len(other_dlc_matches) > 0:
+        return Issue(Severity.WARNING, group_name, key,
+                     f"Actual {table} entity `{key}` ({group_name}) is in wrong DLC, it matches required entity(es) in other DLC(s): {format_matches(other_dlc_matches, True)}")
+
+    return Issue(Severity.ERROR, group_name, key, f"Actual {table} entity `{key}` does not match any required entity")
+
+
+def check_required_entity(entity: str, group_name: str, state: TableState, other_states: list[TableState]) -> Issue | None:
+    """A required entity must be covered by exactly one dictionary line of its own DLC."""
+    table = state.table
+    own_matches = find_actual_matches(entity, state)
+
+    if len(own_matches) > 1:
+        return Issue(Severity.INFO, group_name, entity,
+                     f"Required entity `{entity}` ({group_name}) has {len(own_matches)} actual matches in {table}: {format_matches(own_matches, False)}")
+    if len(own_matches) == 1:
+        return None
+
+    other_dlc_matches: list[Match] = []
+    all_required_there = True   # otherwise the "wrong DLC" warning is already reported for the actual key in the other DLC
+    for other_state in other_states:
+        for match in find_actual_matches(entity, other_state):
+            other_dlc_matches.append(match)
+            if len(find_required_matches(match.text, other_state)) == 0:
+                all_required_there = False
+
+    if len(other_dlc_matches) == 0:
+        return Issue(Severity.ERROR, group_name, entity, f"Required entity `{entity}` ({group_name}) has no actual matches in {table}")
+    if all_required_there:
+        return Issue(Severity.WARNING, group_name, entity,
+                     f"Required entity `{entity}` ({group_name}) has actual matches in {table} of other DLC(s) only: {format_matches(other_dlc_matches, True)}")
+    return None
+
+
+def format_matches(matches: list[Match], include_dlc: bool) -> str:
+    ordered = sorted(matches, key=lambda match: (match.dlc, match.group, match.text))
+    parts: list[str] = []
+    for match in ordered:
+        if include_dlc:
+            parts.append(f"'{match.text}' ({match.group}, {match.dlc})")
+        else:
+            parts.append(f"'{match.text}' ({match.group})")
+    return ", ".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Requirements of one entity
+# ---------------------------------------------------------------------------
+
+def build_plural_case_requirement(entity: str, required: bool, own_dlc: str, dlcs: dict[str, DlcWordInfo], case_states: list[TableState]) -> Requirement:
+    """The plural form of the entity must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
+    if not required:
+        return Requirement(TABLE_CASE_PLURAL, entity=None, required=False, status=Status.NOT_REQUIRED)
+
+    plural_form = find_plural_form(entity, dlcs[own_dlc].plural_dictionaries)
+    if plural_form is None:
+        return Requirement(TABLE_CASE_PLURAL, entity=None, required=True, status=Status.PENDING)
+    return build_requirement(TABLE_CASE_PLURAL, plural_form, True, own_dlc, case_states)
+
+
+def build_requirement(table: str, entity: str, required: bool, own_dlc: str, states: list[TableState]) -> Requirement:
+    matches: list[Match] = []
+    for state in states:
+        matches.extend(find_actual_matches(entity, state))
+
+    status = Status.NOT_REQUIRED
+    if required:
+        status = Status.MISSING
+        for match in matches:
+            status = Status.OTHER_DLC
+            if match.dlc == own_dlc:
+                status = Status.OK
+                break
+
+    return Requirement(table, entity, required, status, matches)
+
+
+def get_case_states(dlcs: dict[str, DlcWordInfo]) -> list[TableState]:
+    result: list[TableState] = []
+    for dlc in dlcs.values():
+        result.append(dlc.case)
+    return result
+
+
+def get_plural_states(dlcs: dict[str, DlcWordInfo]) -> list[TableState]:
+    result: list[TableState] = []
+    for dlc in dlcs.values():
+        result.append(dlc.plural)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Matching dictionary keys and required entities
+# ---------------------------------------------------------------------------
+
+def find_actual_matches(entity: str, state: TableState) -> list[Match]:
+    """Dictionary keys that cover the entity: at most one per dictionary block, in file order."""
+    result: list[Match] = []
+    for group in state.actual_groups:
+        key = find_key(group.entities, entity)
+        if key is not None:
+            result.append(Match(state.dlc_name, group.name, key, key == entity))
+    return result
+
+
+def find_required_matches(key: str, state: TableState) -> list[Match]:
+    """Required entities covered by the dictionary key."""
+    index = state.get_required_index()
+    if key in index:
+        return list(index[key])
+    return []
+
+
+def build_required_index(state: TableState) -> dict[str, list[Match]]:
+    index: dict[str, list[Match]] = {}
+    for group in state.required_groups:
+        for entity in sorted(group.entities):
+            for candidate in get_lookup_candidates(entity):
+                if candidate not in index:
+                    index[candidate] = []
+                index[candidate].append(Match(state.dlc_name, group.name, entity, candidate == entity))
+    return index
+
+
+def find_key(keys: set[str], entity: str) -> str | None:
+    for candidate in get_lookup_candidates(entity):
+        if candidate in keys:
+            return candidate
+    return None
+
+
+def find_plural_form(entity: str, plural_dictionaries: list[WordInfoDictionary]) -> str | None:
+    """What Plural lookup returns for the entity (like TryLookUp: the form of the longest matching key + the rest
+    of the entity), or None if no line covers it. Dictionaries are searched in the given order for each key."""
+    for candidate in get_lookup_candidates(entity):
+        for dictionary in plural_dictionaries:
+            entry = dictionary.find_entry(candidate)
+            if entry is not None:
+                if len(entry.forms) < 2:
+                    raise WordInfoError(f"{dictionary.path}:{entry.line_no}: в строке нет формы множественного числа")
+                rest = entity[len(candidate):]
+                return normalize_entity(entry.forms[1] + rest)
+    return None
+
+
+def get_lookup_candidates(entity: str) -> list[str]:
+    """The entity and its prefixes ending before a space, longest first. Logic from LanguageWorker_Russian.TryLookUp."""
+    result: list[str] = []
+    length = len(entity)
+    while length > 0:
+        result.append(entity[:length])
+        length = entity.rfind(" ", 0, length)
+    return result
+
+
+def normalize_entity(text: str) -> str:
+    """Like LanguageWorker_Russian.TryLookUp: key.ToLower().Trim()."""
+    return text.lower().strip()
+
+
+# ---------------------------------------------------------------------------
+# Required entities from translation XML
+# ---------------------------------------------------------------------------
+
+def select_required_groups(xml_entities: list[XmlEntity], form: Form) -> list[EntitiesGroup]:
+    """Values of the entities that need the form, grouped by def type (or Keyed)."""
+    groups = create_groups_for_form(form)
+    for xml_entity in xml_entities:
+        if has_form(xml_entity.forms, form):
+            groups[xml_entity.group].entities.add(xml_entity.value)
+    return list(groups.values())
+
+
+def select_plural_case_groups(xml_entities: list[XmlEntity], plural_dictionaries: list[WordInfoDictionary]) -> list[EntitiesGroup]:
+    """Plural forms of the entities that need PLURAL_CASE. An entity without a Plural line adds nothing:
+    the missing Plural line is reported by the Plural check."""
+    groups = create_groups_for_form(Form.PLURAL_CASE)
+    for xml_entity in xml_entities:
+        if has_form(xml_entity.forms, Form.PLURAL_CASE):
+            plural_form = find_plural_form(xml_entity.value, plural_dictionaries)
+            if plural_form is not None:
+                groups[xml_entity.group].entities.add(plural_form)
+    return list(groups.values())
+
+
+def create_groups_for_form(form: Form) -> dict[str, EntitiesGroup]:
+    """An empty group for every def type (or Keyed) that has a rule with the form, in rule order."""
+    groups: dict[str, EntitiesGroup] = {}
+    for rule in ENTITY_RULES:
+        if has_form(rule.forms, form) and rule.group not in groups:
+            groups[rule.group] = EntitiesGroup(rule.group, set())
+    return groups
+
+
+def read_dlc_xml(dlc_name: str) -> DlcXml:
+    """Elements of the folders that some rule refers to (each file is parsed once).
+
+    Two passes: a rule may depend on other tags of the same group (EntityRule.explicit_plural_suffix).
+    """
+    elements: list[XmlEntity] = []
+    tags_by_group: dict[str, set[str]] = {}
+
+    for group in get_rule_groups():
+        group_tags: set[str] = set()
+        tags_by_group[group] = group_tags
+        for xml_file in get_xml_file_paths(get_group_folder(dlc_name, group)):
+            tree = ET.parse(xml_file)
+            for element in tree.iter():
+                group_tags.add(element.tag)
+                if element.text is not None:
+                    elements.append(XmlEntity(group, element.tag, normalize_entity(element.text), Form.NONE))
+
+    entities: list[XmlEntity] = []
+    for element in elements:
+        element.forms = get_entity_forms(element.group, element.tag, tags_by_group[element.group])
+        if element.forms != Form.NONE:
+            entities.append(element)
+
+    return DlcXml(entities, tags_by_group)
+
+
+def get_entity_forms(group: str, tag: str, group_tags: set[str]) -> Form:
+    """Union of the forms of all rules matching the tag."""
+    forms = Form.NONE
+    for rule in ENTITY_RULES:
+        if rule.matches(group, tag):
+            forms = forms | rule.get_forms(tag, group_tags)
+    return forms
+
+
+def has_form(forms: Form, form: Form) -> bool:
+    return (forms & form) == form
+
+
+def get_rule_groups() -> list[str]:
+    result: list[str] = []
+    for rule in ENTITY_RULES:
+        if rule.group not in result:
+            result.append(rule.group)
+    return result
+
+
+def get_group_folder(dlc_name: str, group: str) -> str:
+    if group == KEYED_GROUP:
+        return dlc_keyed_path(dlc_name)
+    return os.path.join(dlc_definjected_path(dlc_name), group)
+
+
+def merge_groups(groups_left: list[EntitiesGroup], groups_right: list[EntitiesGroup]) -> list[EntitiesGroup]:
+    """Union of groups with the same name, in the order of first appearance."""
+    merged: dict[str, EntitiesGroup] = {}
+    for group in groups_left + groups_right:
+        if group.name not in merged:
+            merged[group.name] = EntitiesGroup(group.name, set())
+        merged[group.name].entities.update(group.entities)
+    return list(merged.values())
+
+
+# ---------------------------------------------------------------------------
+# Dictionary files
+# ---------------------------------------------------------------------------
+
+def read_dictionary(path: str) -> WordInfoDictionary:
+    """A missing file is an empty dictionary. Lines before the first header go to the "Undefined" block."""
+    blocks: list[DictionaryBlock] = []
+    if not os.path.isfile(path):
+        return WordInfoDictionary(path, blocks)
+
+    current = DictionaryBlock(UNDEFINED_GROUP_NAME, [])
+    blocks.append(current)
+
+    with open(path, encoding="utf-8-sig") as file:
+        line_no = 0
+        for raw_line in file.readlines():
+            line_no += 1
+            line = raw_line.strip()
+            if line.startswith(GROUP_HEADER_PREFIX):
+                current = DictionaryBlock(line.removeprefix(GROUP_HEADER_PREFIX), [])
+                blocks.append(current)
+            elif line != "":
+                current.entries.append(parse_dictionary_line(line, current.name, line_no))
+
+    return WordInfoDictionary(path, blocks)
+
+
+def parse_dictionary_line(line: str, group: str, line_no: int) -> DictionaryEntry:
+    forms: list[str] = []
+    for form in line.split(";"):
+        forms.append(form.strip())
+    return DictionaryEntry(group, forms[0].lower(), forms, line_no)
+
+
+# ---------------------------------------------------------------------------
+# Locating an entity by file and line
+# ---------------------------------------------------------------------------
+
+def get_repo_relative_path(path: str) -> str:
+    if os.path.isabs(path):
+        abs_path = os.path.abspath(path)
+    else:
+        abs_path = os.path.abspath(REPO_ROOT / path)
+
     root = str(REPO_ROOT)
     if os.path.normcase(os.path.commonpath([abs_path, root])) != os.path.normcase(root):
         raise WordInfoError(f"Файл не из репозитория локализации: {path}")
@@ -415,154 +639,98 @@ def _repo_relative_path(path: str) -> str:
     return os.path.relpath(abs_path, root)
 
 
-def _dlc_and_group_from_path(rel_path: str) -> tuple[str, str]:
+def get_dlc_and_group(rel_path: str) -> tuple[str, str]:
+    """<DLC>/DefInjected/<Type>/....xml -> (DLC, Type); <DLC>/Keyed/....xml -> (DLC, Keyed)."""
     parts = Path(rel_path).parts
-    dlc_by_name = {name.lower(): name for name in DLC_DIR_NAMES}
-    dlc = dlc_by_name.get(parts[0].lower()) if parts else None
-    if dlc is not None and parts[-1].lower().endswith('.xml'):
-        if len(parts) >= 4 and parts[1].lower() == 'definjected':
+    dlc = find_dlc_name(parts[0]) if len(parts) > 0 else None
+    if dlc is not None and parts[-1].lower().endswith(".xml"):
+        if len(parts) >= 4 and parts[1].lower() == "definjected":
             return dlc, parts[2]
-        if len(parts) >= 3 and parts[1].lower() == 'keyed':
-            return dlc, "Keyed"
+        if len(parts) >= 3 and parts[1].lower() == "keyed":
+            return dlc, KEYED_GROUP
     raise WordInfoError(f"Файл не из <DLC>/DefInjected/<Тип>/ или <DLC>/Keyed/: {rel_path}")
 
 
-def _element_at_line(abs_path: Path, line: int) -> tuple[str, str | None]:
-    """Тег и текст прямого потомка корня, внутрь которого попадает строка line."""
-    parser = xml.parsers.expat.ParserCreate()
-    depth = 0
-    current = None      # [tag, start_line, text_parts, has_children]
-    found = None
+def find_dlc_name(folder: str) -> str | None:
+    for dlc_name in DLC_DIR_NAMES:
+        if dlc_name.lower() == folder.lower():
+            return dlc_name
+    return None
 
-    def start(tag, _attrs):
-        nonlocal depth, current
-        depth += 1
-        if depth == 2:
-            current = [tag, parser.CurrentLineNumber, [], False]
-        elif depth > 2 and current is not None:
-            current[3] = True
 
-    def end(_tag):
-        nonlocal depth, current, found
-        if depth == 2 and current is not None:
-            tag, start_line, text_parts, has_children = current
-            if found is None and start_line <= line <= parser.CurrentLineNumber:
-                found = (tag, None if has_children and not ''.join(text_parts).strip() else ''.join(text_parts))
-            current = None
-        depth -= 1
+class ElementAtLineFinder:
+    """Finds the direct child of the XML root that contains the given line: its tag and text.
 
-    def chars(data):
-        # Текст до первого дочернего элемента — как elem.text в ElementTree
-        if depth == 2 and current is not None and not current[3]:
-            current[2].append(data)
+    The text is the one before the first child element (like ElementTree elem.text).
+    For an element with children and no own text (a list field) the value is None.
+    """
 
-    parser.StartElementHandler = start
-    parser.EndElementHandler = end
-    parser.CharacterDataHandler = chars
+    def __init__(self, line: int):
+        self.line: int = line
+        self.depth: int = 0
+        self.tag: str | None = None
+        self.start_line: int = 0
+        self.text_parts: list[str] = []
+        self.has_children: bool = False
+        self.found: tuple[str, str | None] | None = None
+        self.parser = xml.parsers.expat.ParserCreate()
+        self.parser.StartElementHandler = self.on_start
+        self.parser.EndElementHandler = self.on_end
+        self.parser.CharacterDataHandler = self.on_text
 
-    try:
-        with open(abs_path, 'rb') as f:
-            parser.ParseFile(f)
-    except xml.parsers.expat.ExpatError as e:
-        raise WordInfoError(f"Не удалось разобрать XML {abs_path}: {e}")
+    def find(self, abs_path: Path) -> tuple[str, str | None]:
+        try:
+            with open(abs_path, "rb") as file:
+                self.parser.ParseFile(file)
+        except xml.parsers.expat.ExpatError as error:
+            raise WordInfoError(f"Не удалось разобрать XML {abs_path}: {error}")
 
-    if found is None:
-        raise WordInfoError(f"На строке {line} нет тега. Поставьте курсор на строку с тегом.")
-    return found
+        if self.found is None:
+            raise WordInfoError(f"На строке {self.line} нет тега. Поставьте курсор на строку с тегом.")
+        return self.found
+
+    def on_start(self, tag: str, attributes: dict[str, str]) -> None:
+        self.depth += 1
+        if self.depth == 2:
+            self.tag = tag
+            self.start_line = self.parser.CurrentLineNumber
+            self.text_parts = []
+            self.has_children = False
+        elif self.depth > 2 and self.tag is not None:
+            self.has_children = True
+
+    def on_end(self, tag: str) -> None:
+        if self.depth == 2 and self.tag is not None:
+            end_line = self.parser.CurrentLineNumber
+            if self.found is None and self.start_line <= self.line <= end_line:
+                text = "".join(self.text_parts)
+                value: str | None = text
+                if self.has_children and text.strip() == "":
+                    value = None
+                self.found = (self.tag, value)
+            self.tag = None
+        self.depth -= 1
+
+    def on_text(self, data: str) -> None:
+        if self.depth == 2 and self.tag is not None and not self.has_children:
+            self.text_parts.append(data)
 
 
 # ---------------------------------------------------------------------------
-# Требования к одной сущности
+# Paths
 # ---------------------------------------------------------------------------
 
-class Status(Enum):
-    NOT_REQUIRED = "NOT_REQUIRED"
-    OK = "OK"                   # есть совпадение в своей DLC
-    OTHER_DLC = "OTHER_DLC"     # совпадения только в других DLC (WARNING CI)
-    MISSING = "MISSING"         # совпадений нет (ERROR CI)
-    PENDING = "PENDING"         # форма мн. ч. неизвестна, пока нет записи Plural
-    NOT_ENTITY = "NOT_ENTITY"   # списковое поле
+def dlc_case_path(dlc_name: str) -> str:
+    return os.path.join(dlc_name, "WordInfo", "Case.txt")
 
 
-COLLECTION_CASE = "Case"
-COLLECTION_PLURAL = "Plural"
-COLLECTION_CASE_PLURAL = "Case (мн. ч.)"
+def dlc_plural_path(dlc_name: str) -> str:
+    return os.path.join(dlc_name, "WordInfo", "Plural.txt")
 
 
-@dataclass
-class Match:
-    dlc: str
-    group: str
-    key: str
-    exact: bool     # False — совпадение только по префиксу
+def dlc_definjected_path(dlc_name: str) -> str:
+    return os.path.join(dlc_name, "DefInjected")
 
 
-@dataclass
-class Requirement:
-    collection: str
-    entity: str | None
-    required: bool
-    status: Status
-    matches: list[Match] = field(default_factory=list)
-
-
-@dataclass
-class WordInfoContext:
-    dlcs: dict[str, DlcWordInfo]
-    plural_records: dict[str, list[WordInfoRecord]]
-
-
-def load_context() -> WordInfoContext:
-    """Данные всех DLC. Пути относительные — запускать из корня репозитория."""
-    return WordInfoContext(
-        dlcs={name: load_dlc_wordinfo(name) for name in DLC_DIR_NAMES},
-        plural_records={name: read_wordinfo_records(dlc_plural_path(name)) for name in DLC_DIR_NAMES},
-    )
-
-
-def requirements_for(dlc: str, group: str, tag: str, value: str | None, ctx: WordInfoContext | None = None) -> list[Requirement]:
-    if value is None:
-        return [Requirement(collection="—", entity=None, required=False, status=Status.NOT_ENTITY)]
-
-    if ctx is None:
-        ctx = load_context()
-
-    entity = value.lower().strip()  # Like collect_entities_from_xml
-
-    case_required = any(is_entity_tag(p, group, tag) for p in CASE_ENTITY_PATTERNS)
-    plural_required = any(is_entity_tag(p, group, tag) for p in PLURAL_ENTITY_PATTERNS)
-
-    case_req = _requirement(COLLECTION_CASE, entity, case_required, dlc, [(d.name, d.case) for d in ctx.dlcs.values()])
-    plural_req = _requirement(COLLECTION_PLURAL, entity, plural_required, dlc, [(d.name, d.plural) for d in ctx.dlcs.values()])
-    result = [case_req, plural_req]
-
-    if plural_required:
-        if not plural_req.matches:
-            result.append(Requirement(COLLECTION_CASE_PLURAL, entity=None, required=True, status=Status.PENDING))
-        else:
-            first = plural_req.matches[0]
-            record = next(r for r in ctx.plural_records[first.dlc] if r.group == first.group and r.key == first.key)
-            plural_form = record.forms[1].lower()   # Like get_wordinfo_entities(plural, index=1)
-            result.append(_requirement(COLLECTION_CASE_PLURAL, plural_form, True, dlc, [(d.name, d.case) for d in ctx.dlcs.values()]))
-
-    return result
-
-
-def _requirement(collection: str, entity: str, required: bool, own_dlc: str, collections: list[tuple[str, WordInfoCollection]]) -> Requirement:
-    matches = []
-    for dlc_name, wordinfo in collections:
-        for actual_group in wordinfo.actual_groups:
-            key = find_actual_match(actual_entities=actual_group.entities, required_entity=entity)
-            if key is not None:
-                matches.append(Match(dlc_name, actual_group.name, key, exact=(key == entity)))
-
-    if not required:
-        status = Status.NOT_REQUIRED
-    elif any(m.dlc == own_dlc for m in matches):
-        status = Status.OK
-    elif matches:
-        status = Status.OTHER_DLC
-    else:
-        status = Status.MISSING
-
-    return Requirement(collection, entity, required, status, matches)
+def dlc_keyed_path(dlc_name: str) -> str:
+    return os.path.join(dlc_name, "Keyed")
