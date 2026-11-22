@@ -122,26 +122,13 @@ class XmlEntity:
     forms: Form
 
 
-class DlcXml:
-    """Translation XML of one DLC, as far as the rules are concerned."""
-
-    def __init__(self, entities: list[XmlEntity], tags_by_group: dict[str, set[str]]):
-        self.entities: list[XmlEntity] = entities
-        self.tags_by_group: dict[str, set[str]] = tags_by_group
-
-    def get_group_tags(self, group: str) -> set[str]:
-        if group in self.tags_by_group:
-            return self.tags_by_group[group]
-        return set()
-
-
 @dataclass
 class DlcSources:
     """Everything read from the files of one DLC."""
     name: str
     case_dictionary: WordInfoDictionary
     plural_dictionary: WordInfoDictionary
-    xml: DlcXml
+    xml_entities: list[XmlEntity]
 
 
 @dataclass
@@ -149,7 +136,7 @@ class DlcWordInfo:
     name: str
     plural: TableState
     case: TableState
-    xml: DlcXml
+    xml_entities: list[XmlEntity]
     plural_dictionaries: list[WordInfoDictionary]   # where to look for plural forms: own DLC first, then the others
 
 
@@ -224,12 +211,12 @@ def read_dlc_sources(dlc_name: str) -> DlcSources:
         name=dlc_name,
         case_dictionary=read_dictionary(dlc_case_path(dlc_name)),
         plural_dictionary=read_dictionary(dlc_plural_path(dlc_name)),
-        xml=read_dlc_xml(dlc_name),
+        xml_entities=read_xml_entities(dlc_name),
     )
 
 
 def build_dlc_wordinfo(dlc_sources: DlcSources, all_sources: list[DlcSources]) -> DlcWordInfo:
-    entities = dlc_sources.xml.entities
+    entities = dlc_sources.xml_entities
     plural_dictionaries = get_plural_dictionaries(dlc_sources.name, all_sources)
 
     plural_required = select_required_groups(entities, Form.PLURAL)
@@ -239,7 +226,7 @@ def build_dlc_wordinfo(dlc_sources: DlcSources, all_sources: list[DlcSources]) -
         name=dlc_sources.name,
         plural=TableState(dlc_sources.name, TABLE_PLURAL, dlc_sources.plural_dictionary, plural_required),
         case=TableState(dlc_sources.name, TABLE_CASE, dlc_sources.case_dictionary, case_required),
-        xml=dlc_sources.xml,
+        xml_entities=entities,
         plural_dictionaries=plural_dictionaries,
     )
 
@@ -298,7 +285,7 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, dlcs: di
         dlcs = load_all_dlcs()
 
     entity = normalize_entity(value)
-    forms = get_entity_forms(group, tag, dlcs[dlc].xml.get_group_tags(group))
+    forms = get_entity_forms(group, tag)
     case_states = get_case_states(dlcs)
     plural_states = get_plural_states(dlcs)
 
@@ -523,39 +510,27 @@ def create_groups_for_form(form: Form) -> dict[str, EntitiesGroup]:
     return groups
 
 
-def read_dlc_xml(dlc_name: str) -> DlcXml:
-    """Elements of the folders that some rule refers to (each file is parsed once).
-
-    Two passes: a rule may depend on other tags of the same group (EntityRule.explicit_plural_suffix).
-    """
-    elements: list[XmlEntity] = []
-    tags_by_group: dict[str, set[str]] = {}
-
+def read_xml_entities(dlc_name: str) -> list[XmlEntity]:
+    """Elements that need some forms, from the folders that some rule refers to (each file is parsed once)."""
+    result: list[XmlEntity] = []
     for group in get_rule_groups():
-        group_tags: set[str] = set()
-        tags_by_group[group] = group_tags
         for xml_file in get_xml_file_paths(get_group_folder(dlc_name, group)):
             tree = ET.parse(xml_file)
             for element in tree.iter():
-                group_tags.add(element.tag)
-                if element.text is not None:
-                    elements.append(XmlEntity(group, element.tag, normalize_entity(element.text), Form.NONE))
-
-    entities: list[XmlEntity] = []
-    for element in elements:
-        element.forms = get_entity_forms(element.group, element.tag, tags_by_group[element.group])
-        if element.forms != Form.NONE:
-            entities.append(element)
-
-    return DlcXml(entities, tags_by_group)
+                if element.text is None:
+                    continue
+                forms = get_entity_forms(group, element.tag)
+                if forms != Form.NONE:
+                    result.append(XmlEntity(group, element.tag, normalize_entity(element.text), forms))
+    return result
 
 
-def get_entity_forms(group: str, tag: str, group_tags: set[str]) -> Form:
+def get_entity_forms(group: str, tag: str) -> Form:
     """Union of the forms of all rules matching the tag."""
     forms = Form.NONE
     for rule in ENTITY_RULES:
         if rule.matches(group, tag):
-            forms = forms | rule.get_forms(tag, group_tags)
+            forms = forms | rule.forms
     return forms
 
 
