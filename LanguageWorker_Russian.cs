@@ -33,7 +33,7 @@ namespace Verse
 			return plural;
 		}
 
-		public override bool TryLookUp(string tableName, string key, int index, out string result, string fullStringForReference = null)
+		public override bool TryLookUp(string tableName, string keyOriginal, int index, out string result, string fullStringForReference = null)
 		{
 			Dictionary<string, string[]> lookupTable = LanguageDatabase.activeLanguage.WordInfo.GetLookupTable(tableName);
 			if (lookupTable == null)
@@ -42,34 +42,34 @@ namespace Verse
 				return false;
 			}
 
-			key = key.ToLower().Trim();
-			if (key.NullOrEmpty())
+			keyOriginal = keyOriginal.Trim();
+			if (keyOriginal.NullOrEmpty())
 			{
 				if (DebugSettings.logTranslationLookupErrors)
-					Log.Warning($"Tried to lookup a bad key '{key}' in table '{tableName}'.");
-				result = key;
+					Log.Warning($"Tried to lookup an empty key in table '{tableName}'.");
+				result = keyOriginal;
 				return true;
 			}
 
+			string keyLower = keyOriginal.ToLower();
 			try
 			{
 				// For "mace of steel (norm)" this method checks values 'mace of steel (norm)', 'mace of steel', 'mace of', 'mace'.
 				// This is necessary to find a clean value in dictionary
-				int indexOfSpace = key.Length;
+				int indexOfSpace = keyOriginal.Length;
 
 				while (indexOfSpace > 0)
 				{
-					string keyHead = key.Substring(0, indexOfSpace);
-					string keyTail = key.Substring(indexOfSpace);
+					string keyHead = keyLower.Substring(0, indexOfSpace);
+					string keyTail = keyOriginal.Substring(indexOfSpace);
 
-					string[] tuple = lookupTable.TryGetValue(keyHead, fallback: null);
-					if (tuple != null)
+					if (lookupTable.TryGetValue(keyHead, out string[] tuple))
 					{
 						if (index < 0 || tuple.Length <= index)
 						{
 							if (DebugSettings.logTranslationLookupErrors)
-								Log.Warning($"Tried a lookup an out-of-bounds index '{index}' for key '{key}' in table '{tableName}'.");
-							result = key;
+								Log.Warning($"Tried a lookup an out-of-bounds index '{index}' for key '{keyHead}' in table '{tableName}'.");
+							result = keyOriginal;
 							return true;
 						}
 
@@ -77,18 +77,18 @@ namespace Verse
 						return true; // Success!
 					}
 
-					indexOfSpace = key.LastIndexOf(' ', indexOfSpace - 1);
+					indexOfSpace = keyOriginal.LastIndexOf(' ', indexOfSpace - 1);
 				}
 
 				if (DebugSettings.logTranslationLookupErrors)
-					Log.Warning($"Tried a lookup for key '{key}' in table '{tableName}', which doesn't exist.");
-				result = key;
+					Log.Warning($"Tried a lookup for key '{keyOriginal}' and its prefixes in table '{tableName}' - no matches found.");
+				result = keyOriginal;
 				return true;
 			}
 			catch (Exception ex)
 			{
-				Log.Error($"Exception while looking up in tableName: {tableName}, key: {key}, index: {index}, fullStringForReference: {fullStringForReference}: {ex.Message}");
-				result = key;
+				Log.Error($"Exception while looking up in tableName: {tableName}, key: {keyOriginal}, index: {index}, fullStringForReference: {fullStringForReference}: {ex.Message}");
+				result = keyOriginal;
 				return true;
 			}
 		}
