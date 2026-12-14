@@ -1,4 +1,4 @@
-<#
+﻿<#
 Creates or removes .Decompiled/ — the game's C# code (Assembly-CSharp.dll,
 which holds the code of the base game and all DLCs) decompiled by ilspycmd,
 for reference while translating. ilspycmd is pinned in .config/dotnet-tools.json.
@@ -10,8 +10,8 @@ function Find-GameAssembly {
     param([string]$RimWorldPath)
 
     $candidates = @(
-        Get-ChildItem -Path "$RimWorldPath/*_Data/Managed/Assembly-CSharp.dll" -ErrorAction SilentlyContinue
-        Get-Item -LiteralPath "$RimWorldPath/RimWorldMac.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll" -ErrorAction SilentlyContinue
+        Get-ChildItem -Path "$RimWorldPath/Assembly-CSharp.dll" -ErrorAction SilentlyContinue
+        Get-Item -LiteralPath "$RimWorldPath/RimWorldMac.app/Contents/Resources/Assembly-CSharp.dll" -ErrorAction SilentlyContinue
     )
     return $candidates | Select-Object -First 1
 }
