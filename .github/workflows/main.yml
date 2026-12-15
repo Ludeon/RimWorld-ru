@@ -27,7 +27,7 @@ jobs:
           ref: ${{ github.event.inputs.branch }}
 
       - name: Проверка разных значений для макроса PAWN_gender
-        run: python .github/workflows/check_pawn_gender.py
+        run: python tools/check_pawn_gender.py
 
   dash-check:
     runs-on: ubuntu-latest
@@ -38,7 +38,7 @@ jobs:
           ref: ${{ github.event.inputs.branch }}
 
       - name: Проверка на неразрывный пробел и длинное тире
-        run: python .github/workflows/check_dash_format.py
+        run: python tools/check_dash_format.py
 
   report-string-dot-check:
     runs-on: ubuntu-latest
@@ -49,7 +49,7 @@ jobs:
           ref: ${{ github.event.inputs.branch }}
 
       - name: Проверка на отсутствие точки в конце тегов с reportString
-        run: python .github/workflows/check_report_string_dot.py
+        run: python tools/check_report_string_dot.py
 
   encoding-check:
     runs-on: ubuntu-latest
@@ -60,7 +60,7 @@ jobs:
           ref: ${{ github.event.inputs.branch }}
 
       - name: Проверка кодировки
-        run: python .github/workflows/check_utf-8.py
+        run: python tools/check_utf-8.py
 
   xml-check:
     runs-on: ubuntu-latest
@@ -71,7 +71,7 @@ jobs:
           ref: ${{ github.event.inputs.branch }}
 
       - name: Проверка валидности XML
-        run: python .github/workflows/check_xml_format.py
+        run: python tools/check_xml_format.py
 
   wordinfo-case-check:
     runs-on: ubuntu-latest
@@ -81,5 +81,5 @@ jobs:
         with:
           ref: ${{ github.event.inputs.branch }}
 
-      - name: Проверка файлов Case.txt в папке WordInfo
-        run: python .github/workflows/wordinfo_case.py
+      - name: Проверка файлов в папке WordInfo
+        run: python tools/check_wordinfo.py

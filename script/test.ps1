@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 <#
-Runs the same translation format checks CI runs in .github/workflows,
+Runs the same translation format checks CI runs (scripts live in tools/),
 locally and before pushing. Requires Python 3.
 
 Usage:
@@ -13,7 +13,7 @@ param()
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$checksDir = Join-Path $repoRoot '.github/workflows'
+$checksDir = Join-Path $repoRoot 'tools'
 
 $checks = @(
     'check_dash_format.py'
@@ -21,7 +21,7 @@ $checks = @(
     'check_report_string_dot.py'
     'check_utf-8.py'
     'check_xml_format.py'
-    'wordinfo_case.py'
+    'check_wordinfo.py'
 )
 
 $python = Get-Command python3 -ErrorAction SilentlyContinue
