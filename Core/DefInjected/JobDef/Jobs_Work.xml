@@ -128,7 +128,7 @@
   <PrisonerExecution.reportString>казнит {TargetA}</PrisonerExecution.reportString>
   
   <!-- EN: releasing TargetA into the wild. -->
-  <ReleaseAnimalToWild.reportString>отпускает {TargetA} на волю</ReleaseAnimalToWild.reportString>
+  <ReleaseAnimalToWild.reportString>отпускает {lookup: {TargetA}; Case; 3} на волю</ReleaseAnimalToWild.reportString>
   
   <!-- EN: releasing TargetA. -->
   <ReleasePrisoner.reportString>отпускает {TargetA}</ReleasePrisoner.reportString>
