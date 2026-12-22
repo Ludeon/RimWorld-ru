@@ -26,12 +26,12 @@ def main() -> None:
 
 
 def print_issues(issues: list[Issue]) -> None:
-    ordered = sorted(issues, key=lambda issue: (issue.group, issue.severity.value, issue.entity, issue.message))
+    ordered = sorted(issues, key=lambda issue: (issue.block, issue.severity.value, issue.entity, issue.message))
 
     current_group: str | None = None
     for issue in ordered:
-        if issue.group != current_group:
-            current_group = issue.group
+        if issue.block != current_group:
+            current_group = issue.block
             print(f"    Group {current_group}:")
         print(f"        {issue.severity.name}: {issue.message}")
 

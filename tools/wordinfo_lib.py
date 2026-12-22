@@ -22,13 +22,13 @@ from enum import Enum
 from pathlib import Path
 
 from helpers import DLC_DIR_NAMES, get_xml_file_paths
-from wordinfo_rules import ENTITY_RULES, KEYED_GROUP, Form
+from wordinfo_rules import ENTITY_RULES, KEYED_BLOCK, Form
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-GROUP_HEADER_PREFIX = "// "
-UNDEFINED_GROUP_NAME = "Undefined"
+BLOCK_HEADER_PREFIX = "// "
+UNDEFINED_BLOCK_NAME = "Undefined"
 
 TABLE_CASE = "Case"
 TABLE_PLURAL = "Plural"
@@ -48,8 +48,8 @@ class Line:
     """A line of Case.txt / Plural.txt."""
     dlc: str
     table: str
-    block: int          # number of the "// Group" block in the file (0 - lines before the first header)
-    group: str          # name of the block
+    block_index: int       # number of the block in the file (0 - lines before the first header)
+    block: str          # name of the block
     key: str            # forms[0] in lowercase, like LanguageWordInfo
     forms: list[str]
     line_no: int        # 1-based
@@ -64,7 +64,7 @@ class Need:
     """A text that must be covered by a line of the table in the DLC. Compared by value (can be put into a set)."""
     dlc: str
     table: str
-    group: str          # def type or KEYED_GROUP of the source XML
+    block: str          # def type or KEYED_BLOCK of the source XML
     text: str
 
 
@@ -72,7 +72,7 @@ class Need:
 class XmlEntity:
     """A translated string that needs some dictionary forms."""
     dlc: str
-    group: str
+    block: str
     tag: str
     value: str          # normalized
     forms: Form
@@ -100,7 +100,7 @@ class WordInfo:
         seen_blocks: set[tuple[str, int]] = set()
         for candidate in get_lookup_candidates(text):
             for line in self.lines_by_key[table].get(candidate, []):
-                block_id = (line.dlc, line.block)
+                block_id = (line.dlc, line.block_index)
                 if block_id not in seen_blocks:
                     seen_blocks.add(block_id)
                     result.append(line)
@@ -134,7 +134,7 @@ class Severity(Enum):
 @dataclass
 class Issue:
     severity: Severity
-    group: str
+    block: str
     entity: str
     message: str
 
@@ -160,7 +160,7 @@ class Requirement:
 @dataclass
 class LocatedEntity:
     dlc: str
-    group: str          # def type or KEYED_GROUP
+    block: str          # def type or KEYED_BLOCK
     tag: str
     value: str | None   # None - a list field (<li>), cannot be an entity
     file: str           # path relative to the repository root
@@ -182,14 +182,14 @@ def load_wordinfo() -> WordInfo:
 
 
 def detect_issues(wordinfo: WordInfo, dlc: str, table: str) -> list[Issue]:
-    """CI check of one table of one DLC: every line covers a need of its group, every need is covered once."""
+    """CI check of one table of one DLC: every line covers a need of its block, every need is covered once."""
     issues: list[Issue] = []
 
     seen_lines: set[tuple[int, str]] = set()
     for line in wordinfo.lines:
-        if line.dlc != dlc or line.table != table or (line.block, line.key) in seen_lines:
+        if line.dlc != dlc or line.table != table or (line.block_index, line.key) in seen_lines:
             continue
-        seen_lines.add((line.block, line.key))
+        seen_lines.add((line.block_index, line.key))
         add_issue(issues, check_line(wordinfo, line))
 
     for need in wordinfo.needs:
@@ -201,12 +201,12 @@ def detect_issues(wordinfo: WordInfo, dlc: str, table: str) -> list[Issue]:
 
 def locate_entity(path: str, line: int) -> LocatedEntity:
     rel_path = get_repo_relative_path(path)
-    dlc, group = get_dlc_and_group(rel_path)
+    dlc, block = get_dlc_and_block(rel_path)
     tag, value = find_element_at_line(REPO_ROOT / rel_path, line)
-    return LocatedEntity(dlc, group, tag, value, rel_path, line)
+    return LocatedEntity(dlc, block, tag, value, rel_path, line)
 
 
-def requirements_for(dlc: str, group: str, tag: str, value: str | None, wordinfo: WordInfo | None = None) -> list[Requirement]:
+def requirements_for(dlc: str, block: str, tag: str, value: str | None, wordinfo: WordInfo | None = None) -> list[Requirement]:
     if value is None:
         return [Requirement(table="—", text=None, required=False, status=Status.NOT_ENTITY)]
 
@@ -214,7 +214,7 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, wordinfo
         wordinfo = load_wordinfo()
 
     text = normalize_entity(value)
-    forms = get_entity_forms(group, tag)
+    forms = get_entity_forms(block, tag)
 
     return [
         build_requirement(wordinfo, TABLE_CASE, TABLE_CASE, text, has_form(forms, Form.CASE), dlc),
@@ -228,21 +228,21 @@ def requirements_for(dlc: str, group: str, tag: str, value: str | None, wordinfo
 # ---------------------------------------------------------------------------
 
 def check_line(wordinfo: WordInfo, line: Line) -> Issue | None:
-    """A line must cover some need of its own group and DLC."""
+    """A line must cover some need of its own block and DLC."""
     needs = wordinfo.find_needs(line.table, line.key)
     own_needs = [need for need in needs if need.dlc == line.dlc]
     other_dlc_needs = [need for need in needs if need.dlc != line.dlc]
-    if any(need.group == line.group for need in own_needs):
+    if any(need.block == line.block for need in own_needs):
         return None
 
     prefix = f"Actual {line.table} entity `{line.key}`"
     if len(own_needs) > 0:
-        return Issue(Severity.WARNING, line.group, line.key,
-                     f"{prefix} ({line.group}) matches required entity(es) in another group(s): {format_items(own_needs, False)}")
+        return Issue(Severity.WARNING, line.block, line.key,
+                     f"{prefix} ({line.block}) matches required entity(es) in another block(s): {format_items(own_needs, False)}")
     if len(other_dlc_needs) > 0:
-        return Issue(Severity.WARNING, line.group, line.key,
-                     f"{prefix} ({line.group}) is in wrong DLC, it matches required entity(es) in other DLC(s): {format_items(other_dlc_needs, True)}")
-    return Issue(Severity.ERROR, line.group, line.key, f"{prefix} does not match any required entity")
+        return Issue(Severity.WARNING, line.block, line.key,
+                     f"{prefix} ({line.block}) is in wrong DLC, it matches required entity(es) in other DLC(s): {format_items(other_dlc_needs, True)}")
+    return Issue(Severity.ERROR, line.block, line.key, f"{prefix} does not match any required entity")
 
 
 def check_need(wordinfo: WordInfo, need: Need) -> Issue | None:
@@ -251,17 +251,17 @@ def check_need(wordinfo: WordInfo, need: Need) -> Issue | None:
     own_lines = [line for line in lines if line.dlc == need.dlc]
     other_dlc_lines = [line for line in lines if line.dlc != need.dlc]
 
-    prefix = f"Required entity `{need.text}` ({need.group})"
+    prefix = f"Required entity `{need.text}` ({need.block})"
     if len(own_lines) > 1:
-        return Issue(Severity.INFO, need.group, need.text,
+        return Issue(Severity.INFO, need.block, need.text,
                      f"{prefix} has {len(own_lines)} actual matches in {need.table}: {format_items(own_lines, False)}")
     if len(own_lines) == 1:
         return None
     if len(other_dlc_lines) == 0:
-        return Issue(Severity.ERROR, need.group, need.text, f"{prefix} has no actual matches in {need.table}")
+        return Issue(Severity.ERROR, need.block, need.text, f"{prefix} has no actual matches in {need.table}")
     # Otherwise the "wrong DLC" warning is already reported for a line in the other DLC
     if all(is_needed_in_own_dlc(wordinfo, line) for line in other_dlc_lines):
-        return Issue(Severity.WARNING, need.group, need.text,
+        return Issue(Severity.WARNING, need.block, need.text,
                      f"{prefix} has actual matches in {need.table} of other DLC(s) only: {format_items(other_dlc_lines, True)}")
     return None
 
@@ -271,11 +271,11 @@ def is_needed_in_own_dlc(wordinfo: WordInfo, line: Line) -> bool:
 
 
 def format_items(items: list[Line] | list[Need], include_dlc: bool) -> str:
-    """'text' (group[, DLC]), ... sorted."""
-    ordered = sorted(items, key=lambda item: (item.dlc, item.group, item.text))
+    """'text' (block[, DLC]), ... sorted."""
+    ordered = sorted(items, key=lambda item: (item.dlc, item.block, item.text))
     if include_dlc:
-        return ", ".join(f"'{item.text}' ({item.group}, {item.dlc})" for item in ordered)
-    return ", ".join(f"'{item.text}' ({item.group})" for item in ordered)
+        return ", ".join(f"'{item.text}' ({item.block}, {item.dlc})" for item in ordered)
+    return ", ".join(f"'{item.text}' ({item.block})" for item in ordered)
 
 
 def add_issue(issues: list[Issue], issue: Issue | None) -> None:
@@ -320,24 +320,24 @@ def build_requirement(wordinfo: WordInfo, label: str, table: str, text: str, req
 def build_needs(xml_entities: list[XmlEntity], wordinfo: WordInfo) -> list[Need]:
     """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
     the missing Plural line is reported by the Plural check."""
-    candidates: list[Need] = []
+    needs: list[Need] = []
     for entity in xml_entities:
         if has_form(entity.forms, Form.CASE):
-            candidates.append(Need(entity.dlc, TABLE_CASE, entity.group, entity.value))
+            needs.append(Need(entity.dlc, TABLE_CASE, entity.block, entity.value))
         if has_form(entity.forms, Form.PLURAL):
-            candidates.append(Need(entity.dlc, TABLE_PLURAL, entity.group, entity.value))
+            needs.append(Need(entity.dlc, TABLE_PLURAL, entity.block, entity.value))
         if has_form(entity.forms, Form.PLURAL_CASE):
             plural_form = wordinfo.find_plural_form(entity.value, entity.dlc)
             if plural_form is not None:
-                candidates.append(Need(entity.dlc, TABLE_CASE, entity.group, plural_form))
+                needs.append(Need(entity.dlc, TABLE_CASE, entity.block, plural_form))
 
-    result: list[Need] = []
+    needsDistinct: list[Need] = []
     seen: set[Need] = set()
-    for need in candidates:
+    for need in needs:
         if need not in seen:
             seen.add(need)
-            result.append(need)
-    return result
+            needsDistinct.append(need)
+    return needsDistinct
 
 
 def get_lookup_candidates(text: str) -> list[str]:
@@ -366,40 +366,40 @@ def read_dictionary_lines(dlc: str, table: str) -> list[Line]:
     if not os.path.isfile(path):
         return result
 
-    block = 0
-    group = UNDEFINED_GROUP_NAME
+    block_index = 0
+    block = UNDEFINED_BLOCK_NAME
     with open(path, encoding="utf-8-sig") as file:
         for line_no, raw_line in enumerate(file, start=1):
             text = raw_line.strip()
-            if text.startswith(GROUP_HEADER_PREFIX):
-                block += 1
-                group = text.removeprefix(GROUP_HEADER_PREFIX)
+            if text.startswith(BLOCK_HEADER_PREFIX):
+                block_index += 1
+                block = text.removeprefix(BLOCK_HEADER_PREFIX)
             elif text != "":
                 forms = [form.strip() for form in text.split(";")]
-                result.append(Line(dlc, table, block, group, forms[0].lower(), forms, line_no))
+                result.append(Line(dlc, table, block_index, block, forms[0].lower(), forms, line_no))
     return result
 
 
 def read_xml_entities(dlc: str) -> list[XmlEntity]:
     """Elements that need some forms, from the folders that some rule refers to (each file is parsed once)."""
     result: list[XmlEntity] = []
-    for group in get_rule_groups():
-        folder = dlc_path(dlc, "Keyed") if group == KEYED_GROUP else dlc_path(dlc, "DefInjected", group)
+    for block in get_rule_blocks():
+        folder = dlc_path(dlc, "Keyed") if block == KEYED_BLOCK else dlc_path(dlc, "DefInjected", block)
         for xml_file in get_xml_file_paths(folder):
             for element in ET.parse(xml_file).iter():
                 if element.text is None:
                     continue
-                forms = get_entity_forms(group, element.tag)
+                forms = get_entity_forms(block, element.tag)
                 if forms != Form.NONE:
-                    result.append(XmlEntity(dlc, group, element.tag, normalize_entity(element.text), forms))
+                    result.append(XmlEntity(dlc, block, element.tag, normalize_entity(element.text), forms))
     return result
 
 
-def get_entity_forms(group: str, tag: str) -> Form:
+def get_entity_forms(block: str, tag: str) -> Form:
     """Union of the forms of all rules matching the tag."""
     forms = Form.NONE
     for rule in ENTITY_RULES:
-        if rule.matches(group, tag):
+        if rule.matches(block, tag):
             forms = forms | rule.forms
     return forms
 
@@ -408,11 +408,11 @@ def has_form(forms: Form, form: Form) -> bool:
     return (forms & form) == form
 
 
-def get_rule_groups() -> list[str]:
+def get_rule_blocks() -> list[str]:
     result: list[str] = []
     for rule in ENTITY_RULES:
-        if rule.group not in result:
-            result.append(rule.group)
+        if rule.block not in result:
+            result.append(rule.block)
     return result
 
 
@@ -435,7 +435,7 @@ def get_repo_relative_path(path: str) -> str:
     return os.path.relpath(abs_path, root)
 
 
-def get_dlc_and_group(rel_path: str) -> tuple[str, str]:
+def get_dlc_and_block(rel_path: str) -> tuple[str, str]:
     """<DLC>/DefInjected/<Type>/....xml -> (DLC, Type); <DLC>/Keyed/....xml -> (DLC, Keyed)."""
     parts = Path(rel_path).parts
     if len(parts) >= 3 and parts[-1].lower().endswith(".xml"):
@@ -444,7 +444,7 @@ def get_dlc_and_group(rel_path: str) -> tuple[str, str]:
                 if len(parts) >= 4 and parts[1].lower() == "definjected":
                     return dlc, parts[2]
                 if parts[1].lower() == "keyed":
-                    return dlc, KEYED_GROUP
+                    return dlc, KEYED_BLOCK
     raise WordInfoError(f"Файл не из <DLC>/DefInjected/<Тип>/ или <DLC>/Keyed/: {rel_path}")
 
 
