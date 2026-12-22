@@ -48,7 +48,6 @@ class Line:
     """A line of Case.txt / Plural.txt."""
     dlc: str
     table: str
-    block_index: int       # number of the block in the file (0 - lines before the first header)
     block: str          # name of the block
     key: str            # forms[0] in lowercase, like LanguageWordInfo
     forms: list[str]
@@ -88,7 +87,7 @@ class WordInfo:
             self.lines_by_key[line.table].setdefault(line.key, []).append(line)
 
         # Needs come after the lines: plural forms of the needs are looked up in Plural lines
-        self.needs: list[Need] = build_needs(xml_entities, self)
+        self.needs: list[Need] = build_needs(xml_entities, self.lines_by_key[TABLE_PLURAL])
         self.needs_by_candidate: dict[str, dict[str, list[Need]]] = {TABLE_CASE: {}, TABLE_PLURAL: {}}
         for need in self.needs:
             for candidate in get_lookup_candidates(need.text):
@@ -96,34 +95,23 @@ class WordInfo:
 
     def find_lines(self, table: str, text: str) -> list[Line]:
         """Lines covering the text: in every block the line with the longest matching key."""
-        result: list[Line] = []
-        seen_blocks: set[tuple[str, int]] = set()
+        lines_for_text: list[Line] = []
+        seen_blocks: set[tuple[str, str]] = set()
         for candidate in get_lookup_candidates(text):
-            for line in self.lines_by_key[table].get(candidate, []):
-                block_id = (line.dlc, line.block_index)
+            for line_for_candidate in self.lines_by_key[table].get(candidate, []):
+                block_id = (line_for_candidate.dlc, line_for_candidate.block)
                 if block_id not in seen_blocks:
                     seen_blocks.add(block_id)
-                    result.append(line)
-        result.sort(key=lambda line: (DLC_DIR_NAMES.index(line.dlc), line.line_no))
-        return result
+                    lines_for_text.append(line_for_candidate)
+        lines_for_text.sort(key=lambda line: (DLC_DIR_NAMES.index(line.dlc), line.line_no))
+        return lines_for_text
 
     def find_needs(self, table: str, key: str) -> list[Need]:
         """Needs covered by a line with the key."""
         return list(self.needs_by_candidate[table].get(key, []))
 
-    def find_plural_form(self, text: str, own_dlc: str) -> str | None:
-        """What Plural lookup returns for the text: the plural form of the longest matching key + the rest of the text.
-        For the same key a line of the own DLC wins, then the DLC load order. None if no line covers the text."""
-        for candidate in get_lookup_candidates(text):
-            lines = self.lines_by_key[TABLE_PLURAL].get(candidate, [])
-            if len(lines) == 0:
-                continue
-            chosen = next((line for line in lines if line.dlc == own_dlc), lines[0])
-            if len(chosen.forms) < 2:
-                raise WordInfoError(f"{dlc_path(chosen.dlc, 'WordInfo', 'Plural.txt')}:{chosen.line_no}: в строке нет формы множественного числа")
-            return normalize_entity(chosen.forms[1] + text[len(candidate):])
-        return None
-
+    def find_plural_form(self, text: str, dlc: str) -> str | None:
+        return find_best_plural_form(self.lines_by_key[TABLE_PLURAL], text, dlc)
 
 class Severity(Enum):
     ERROR = 0
@@ -185,11 +173,11 @@ def detect_issues(wordinfo: WordInfo, dlc: str, table: str) -> list[Issue]:
     """CI check of one table of one DLC: every line covers a need of its block, every need is covered once."""
     issues: list[Issue] = []
 
-    seen_lines: set[tuple[int, str]] = set()
+    seen_lines: set[tuple[str, str]] = set()
     for line in wordinfo.lines:
-        if line.dlc != dlc or line.table != table or (line.block_index, line.key) in seen_lines:
+        if line.dlc != dlc or line.table != table or (line.block, line.key) in seen_lines:
             continue
-        seen_lines.add((line.block_index, line.key))
+        seen_lines.add((line.block, line.key))
         add_issue(issues, check_line(wordinfo, line))
 
     for need in wordinfo.needs:
@@ -317,7 +305,7 @@ def build_requirement(wordinfo: WordInfo, label: str, table: str, text: str, req
 # Needs
 # ---------------------------------------------------------------------------
 
-def build_needs(xml_entities: list[XmlEntity], wordinfo: WordInfo) -> list[Need]:
+def build_needs(xml_entities: list[XmlEntity], plural_lines_by_key: dict[str, list[Line]]) -> list[Need]:
     """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
     the missing Plural line is reported by the Plural check."""
     needs: list[Need] = []
@@ -327,7 +315,7 @@ def build_needs(xml_entities: list[XmlEntity], wordinfo: WordInfo) -> list[Need]
         if has_form(entity.forms, Form.PLURAL):
             needs.append(Need(entity.dlc, TABLE_PLURAL, entity.block, entity.value))
         if has_form(entity.forms, Form.PLURAL_CASE):
-            plural_form = wordinfo.find_plural_form(entity.value, entity.dlc)
+            plural_form = find_best_plural_form(plural_lines_by_key, entity.value, entity.dlc)
             if plural_form is not None:
                 needs.append(Need(entity.dlc, TABLE_CASE, entity.block, plural_form))
 
@@ -338,6 +326,20 @@ def build_needs(xml_entities: list[XmlEntity], wordinfo: WordInfo) -> list[Need]
             seen.add(need)
             needsDistinct.append(need)
     return needsDistinct
+
+
+def find_best_plural_form(plural_lines_by_key: dict[str, list[Line]], text: str, dlc: str) -> str | None:
+    """What Plural lookup returns for the text: the plural form of the longest matching key + the rest of the text.
+    For the same key a line of the own DLC wins, then the DLC load order. None if no line covers the text."""
+    for candidate in get_lookup_candidates(text):
+        lines = plural_lines_by_key.get(candidate, [])
+        if len(lines) == 0:
+            continue
+        chosen = next((line for line in lines if line.dlc == dlc), lines[0])
+        if len(chosen.forms) < 2:
+            raise WordInfoError(f"{dlc_path(chosen.dlc, 'WordInfo', 'Plural.txt')}:{chosen.line_no}: в строке нет формы множественного числа")
+        return normalize_entity(chosen.forms[1] + text[len(candidate):])
+    return None
 
 
 def get_lookup_candidates(text: str) -> list[str]:
@@ -366,17 +368,15 @@ def read_dictionary_lines(dlc: str, table: str) -> list[Line]:
     if not os.path.isfile(path):
         return result
 
-    block_index = 0
     block = UNDEFINED_BLOCK_NAME
     with open(path, encoding="utf-8-sig") as file:
         for line_no, raw_line in enumerate(file, start=1):
             text = raw_line.strip()
             if text.startswith(BLOCK_HEADER_PREFIX):
-                block_index += 1
                 block = text.removeprefix(BLOCK_HEADER_PREFIX)
             elif text != "":
                 forms = [form.strip() for form in text.split(";")]
-                result.append(Line(dlc, table, block_index, block, forms[0].lower(), forms, line_no))
+                result.append(Line(dlc, table, block, forms[0].lower(), forms, line_no))
     return result
 
 
