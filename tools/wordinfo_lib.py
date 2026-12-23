@@ -1,4 +1,4 @@
-"""WordInfo dictionaries (Case.txt / Plural.txt): which entities are required and which dictionary lines cover them.
+﻿"""WordInfo dictionaries (Case.txt / Plural.txt): which entities are required and which dictionary lines cover them.
 
 Model (all DLCs at once, like the game, which merges the dictionaries of all DLCs):
     Line - a line of Case.txt / Plural.txt
@@ -30,10 +30,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BLOCK_HEADER_PREFIX = "// "
 UNDEFINED_BLOCK_NAME = "Undefined"
 
-TABLE_CASE = "Case"
-TABLE_PLURAL = "Plural"
-TABLE_CASE_PLURAL = "Case (мн. ч.)"     # only a label for requirements_for: the plural form in the Case table
-
+class Table(Enum):
+    CASE = "Case"
+    PLURAL = "Plural"
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -47,7 +46,7 @@ class WordInfoError(Exception):
 class Line:
     """A line of Case.txt / Plural.txt."""
     dlc: str
-    table: str
+    table: Table
     block: str          # name of the block
     key: str            # forms[0] in lowercase, like LanguageWordInfo
     forms: list[str]
@@ -62,7 +61,7 @@ class Line:
 class Need:
     """A text that must be covered by a line of the table in the DLC. Compared by value (can be put into a set)."""
     dlc: str
-    table: str
+    table: Table
     block: str          # def type or KEYED_BLOCK of the source XML
     text: str
 
@@ -82,18 +81,18 @@ class WordInfo:
 
     def __init__(self, lines: list[Line], xml_entities: list[XmlEntity]):
         self.lines: list[Line] = lines
-        self.lines_by_key: dict[str, dict[str, list[Line]]] = {TABLE_CASE: {}, TABLE_PLURAL: {}}
+        self.lines_by_key: dict[Table, dict[str, list[Line]]] = {Table.CASE: {}, Table.PLURAL: {}}
         for line in lines:
             self.lines_by_key[line.table].setdefault(line.key, []).append(line)
 
         # Needs come after the lines: plural forms of the needs are looked up in Plural lines
-        self.needs: list[Need] = build_needs(xml_entities, self.lines_by_key[TABLE_PLURAL])
-        self.needs_by_candidate: dict[str, dict[str, list[Need]]] = {TABLE_CASE: {}, TABLE_PLURAL: {}}
+        self.needs: list[Need] = build_needs(xml_entities, self.lines_by_key[Table.PLURAL])
+        self.needs_by_candidate: dict[Table, dict[str, list[Need]]] = {Table.CASE: {}, Table.PLURAL: {}}
         for need in self.needs:
             for candidate in get_lookup_candidates(need.text):
                 self.needs_by_candidate[need.table].setdefault(candidate, []).append(need)
 
-    def find_lines(self, table: str, text: str) -> list[Line]:
+    def find_lines(self, table: Table, text: str) -> list[Line]:
         """Lines covering the text: in every block the line with the longest matching key."""
         lines_for_text: list[Line] = []
         seen_blocks: set[tuple[str, str]] = set()
@@ -106,12 +105,12 @@ class WordInfo:
         lines_for_text.sort(key=lambda line: (DLC_DIR_NAMES.index(line.dlc), line.line_no))
         return lines_for_text
 
-    def find_needs(self, table: str, key: str) -> list[Need]:
+    def find_needs(self, table: Table, key: str) -> list[Need]:
         """Needs covered by a line with the key."""
         return list(self.needs_by_candidate[table].get(key, []))
 
     def find_plural_form(self, text: str, dlc: str) -> str | None:
-        return find_best_plural_form(self.lines_by_key[TABLE_PLURAL], text, dlc)
+        return find_best_plural_form(self.lines_by_key[Table.PLURAL], text, dlc)
 
 class Severity(Enum):
     ERROR = 0
@@ -136,13 +135,21 @@ class Status(Enum):
     NOT_ENTITY = "NOT_ENTITY"   # a list field (<li>)
 
 
+class RequirementKind(Enum):
+    NONE = "—"
+    CASE = "Case"
+    PLURAL = "Plural"
+    CASE_PLURAL = "Case(Plural)"
+
+
 @dataclass
 class Requirement:
-    table: str
+    """Output class for a tool"""
+    kind: RequirementKind
     text: str | None
     required: bool
     status: Status
-    lines: list[Line] = field(default_factory=list)
+    lines: list[Line] = field(default_factory=list[Line])
 
 
 @dataclass
@@ -163,13 +170,13 @@ def load_wordinfo() -> WordInfo:
     lines: list[Line] = []
     xml_entities: list[XmlEntity] = []
     for dlc in DLC_DIR_NAMES:
-        lines.extend(read_dictionary_lines(dlc, TABLE_CASE))
-        lines.extend(read_dictionary_lines(dlc, TABLE_PLURAL))
+        lines.extend(read_dictionary_lines(dlc, Table.CASE))
+        lines.extend(read_dictionary_lines(dlc, Table.PLURAL))
         xml_entities.extend(read_xml_entities(dlc))
     return WordInfo(lines, xml_entities)
 
 
-def detect_issues(wordinfo: WordInfo, dlc: str, table: str) -> list[Issue]:
+def detect_issues(wordinfo: WordInfo, dlc: str, table: Table) -> list[Issue]:
     """CI check of one table of one DLC: every line covers a need of its block, every need is covered once."""
     issues: list[Issue] = []
 
@@ -196,7 +203,7 @@ def locate_entity(path: str, line: int) -> LocatedEntity:
 
 def requirements_for(dlc: str, block: str, tag: str, value: str | None, wordinfo: WordInfo | None = None) -> list[Requirement]:
     if value is None:
-        return [Requirement(table="—", text=None, required=False, status=Status.NOT_ENTITY)]
+        return [Requirement(kind=RequirementKind.NONE, text=None, required=False, status=Status.NOT_ENTITY)]
 
     if wordinfo is None:
         wordinfo = load_wordinfo()
@@ -205,8 +212,8 @@ def requirements_for(dlc: str, block: str, tag: str, value: str | None, wordinfo
     forms = get_entity_forms(block, tag)
 
     return [
-        build_requirement(wordinfo, TABLE_CASE, TABLE_CASE, text, has_form(forms, Form.CASE), dlc),
-        build_requirement(wordinfo, TABLE_PLURAL, TABLE_PLURAL, text, has_form(forms, Form.PLURAL), dlc),
+        build_requirement(wordinfo, RequirementKind.CASE, Table.CASE, text, has_form(forms, Form.CASE), dlc),
+        build_requirement(wordinfo, RequirementKind.PLURAL, Table.PLURAL, text, has_form(forms, Form.PLURAL), dlc),
         build_plural_case_requirement(wordinfo, text, has_form(forms, Form.PLURAL_CASE), dlc),
     ]
 
@@ -278,15 +285,15 @@ def add_issue(issues: list[Issue], issue: Issue | None) -> None:
 def build_plural_case_requirement(wordinfo: WordInfo, text: str, required: bool, own_dlc: str) -> Requirement:
     """The plural form must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
     if not required:
-        return Requirement(TABLE_CASE_PLURAL, text=None, required=False, status=Status.NOT_REQUIRED)
+        return Requirement(RequirementKind.CASE_PLURAL, text=None, required=False, status=Status.NOT_REQUIRED)
 
     plural_form = wordinfo.find_plural_form(text, own_dlc)
     if plural_form is None:
-        return Requirement(TABLE_CASE_PLURAL, text=None, required=True, status=Status.PENDING)
-    return build_requirement(wordinfo, TABLE_CASE_PLURAL, TABLE_CASE, plural_form, True, own_dlc)
+        return Requirement(RequirementKind.CASE_PLURAL, text=None, required=True, status=Status.PENDING)
+    return build_requirement(wordinfo, RequirementKind.CASE_PLURAL, Table.CASE, plural_form, True, own_dlc)
 
 
-def build_requirement(wordinfo: WordInfo, label: str, table: str, text: str, required: bool, own_dlc: str) -> Requirement:
+def build_requirement(wordinfo: WordInfo, kind: RequirementKind, table: Table, text: str, required: bool, own_dlc: str) -> Requirement:
     lines = wordinfo.find_lines(table, text)
 
     if not required:
@@ -298,7 +305,7 @@ def build_requirement(wordinfo: WordInfo, label: str, table: str, text: str, req
     else:
         status = Status.MISSING
 
-    return Requirement(label, text, required, status, lines)
+    return Requirement(kind, text, required, status, lines)
 
 
 # ---------------------------------------------------------------------------
@@ -311,13 +318,13 @@ def build_needs(xml_entities: list[XmlEntity], plural_lines_by_key: dict[str, li
     needs: list[Need] = []
     for entity in xml_entities:
         if has_form(entity.forms, Form.CASE):
-            needs.append(Need(entity.dlc, TABLE_CASE, entity.block, entity.value))
+            needs.append(Need(entity.dlc, Table.CASE, entity.block, entity.value))
         if has_form(entity.forms, Form.PLURAL):
-            needs.append(Need(entity.dlc, TABLE_PLURAL, entity.block, entity.value))
+            needs.append(Need(entity.dlc, Table.PLURAL, entity.block, entity.value))
         if has_form(entity.forms, Form.PLURAL_CASE):
             plural_form = find_best_plural_form(plural_lines_by_key, entity.value, entity.dlc)
             if plural_form is not None:
-                needs.append(Need(entity.dlc, TABLE_CASE, entity.block, plural_form))
+                needs.append(Need(entity.dlc, Table.CASE, entity.block, plural_form))
 
     needsDistinct: list[Need] = []
     seen: set[Need] = set()
@@ -361,10 +368,10 @@ def normalize_entity(text: str) -> str:
 # Reading files
 # ---------------------------------------------------------------------------
 
-def read_dictionary_lines(dlc: str, table: str) -> list[Line]:
+def read_dictionary_lines(dlc: str, table: Table) -> list[Line]:
     """A missing file has no lines. Lines before the first header belong to the "Undefined" block."""
     result: list[Line] = []
-    path = dlc_path(dlc, "WordInfo", table + ".txt")
+    path = dlc_path(dlc, "WordInfo", table.value + ".txt")
     if not os.path.isfile(path):
         return result
 

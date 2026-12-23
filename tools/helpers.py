@@ -1,5 +1,5 @@
 ﻿import os
-
+from typing import Any
 
 DLC_DIR_NAMES = [
     'Core',
@@ -19,26 +19,29 @@ TERM_COLORS = {
 }
 
 
-def get_all_file_paths(dlc_dir):
-    result = []
+def get_all_file_paths(dlc_dir: str) -> list[str]:
+    result: list[str] = []
     for dirpath, _, filenames in os.walk(dlc_dir):
         for name in filenames:
             result.append(os.path.join(dirpath, name))
     return result
 
 
-def get_xml_file_paths(dlc_dir):
+def get_xml_file_paths(dlc_dir: str):
     return [path for path in get_all_file_paths(dlc_dir) if path.lower().endswith(".xml")]
 
 
-def color_text(text, color):
+def color_text(text: str, color: str) -> str:
     return f"{TERM_COLORS.get(color, TERM_COLORS['reset'])}{text}{TERM_COLORS['reset']}"
 
-def print_red(text, **argv):
-    print(color_text(text, "red"), **argv)
 
-def print_green(text, **argv):
-    print(color_text(text, "green"), **argv)
+def print_red(text: str, **kwargs: Any) -> None:
+    print(color_text(text, "red"), **kwargs)
 
-def print_yellow(text, **argv):
-    print(color_text(text, "yellow"), **argv)
+
+def print_green(text: str, **kwargs: Any) -> None:
+    print(color_text(text, "green"), **kwargs)
+
+
+def print_yellow(text: str, **kwargs: Any) -> None:
+    print(color_text(text, "yellow"), **kwargs)
