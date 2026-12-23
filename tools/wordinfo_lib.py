@@ -147,7 +147,6 @@ class Requirement:
     """Output class for a tool"""
     kind: RequirementKind
     text: str | None
-    required: bool
     status: Status
     lines: list[Line] = field(default_factory=list[Line])
 
@@ -199,23 +198,6 @@ def locate_entity(path: str, line: int) -> LocatedEntity:
     dlc, block = get_dlc_and_block(rel_path)
     tag, value = find_element_at_line(REPO_ROOT / rel_path, line)
     return LocatedEntity(dlc, block, tag, value, rel_path, line)
-
-
-def requirements_for(dlc: str, block: str, tag: str, value: str | None, wordinfo: WordInfo | None = None) -> list[Requirement]:
-    if value is None:
-        return [Requirement(kind=RequirementKind.NONE, text=None, required=False, status=Status.NOT_ENTITY)]
-
-    if wordinfo is None:
-        wordinfo = load_wordinfo()
-
-    text = normalize_entity(value)
-    forms = get_entity_forms(block, tag)
-
-    return [
-        build_requirement(wordinfo, RequirementKind.CASE, Table.CASE, text, has_form(forms, Form.CASE), dlc),
-        build_requirement(wordinfo, RequirementKind.PLURAL, Table.PLURAL, text, has_form(forms, Form.PLURAL), dlc),
-        build_plural_case_requirement(wordinfo, text, has_form(forms, Form.PLURAL_CASE), dlc),
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -282,31 +264,61 @@ def add_issue(issues: list[Issue], issue: Issue | None) -> None:
 # Requirements of one entity
 # ---------------------------------------------------------------------------
 
-def build_plural_case_requirement(wordinfo: WordInfo, text: str, required: bool, own_dlc: str) -> Requirement:
-    """The plural form must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
-    if not required:
-        return Requirement(RequirementKind.CASE_PLURAL, text=None, required=False, status=Status.NOT_REQUIRED)
 
-    plural_form = wordinfo.find_plural_form(text, own_dlc)
-    if plural_form is None:
-        return Requirement(RequirementKind.CASE_PLURAL, text=None, required=True, status=Status.PENDING)
-    return build_requirement(wordinfo, RequirementKind.CASE_PLURAL, Table.CASE, plural_form, True, own_dlc)
+def requirements_for(dlc: str, block: str, tag: str, value: str | None, wordinfo: WordInfo | None = None) -> list[Requirement]:
+    """Public method to output requirements for specific XML line"""
+    if value is None:
+        return [Requirement(kind=RequirementKind.NONE, text=None, status=Status.NOT_ENTITY)]
 
+    if wordinfo is None:
+        wordinfo = load_wordinfo()
 
-def build_requirement(wordinfo: WordInfo, kind: RequirementKind, table: Table, text: str, required: bool, own_dlc: str) -> Requirement:
-    lines = wordinfo.find_lines(table, text)
+    text = normalize_entity(value)
+    forms = get_entity_forms(block, tag)
 
-    if not required:
-        status = Status.NOT_REQUIRED
-    elif any(line.dlc == own_dlc for line in lines):
-        status = Status.OK
-    elif len(lines) > 0:
-        status = Status.OTHER_DLC
+    requirements: list[Requirement] = []
+
+    case_lines = wordinfo.find_lines(Table.CASE, text)
+    plural_lines = wordinfo.find_lines(Table.PLURAL, text)
+
+    if not has_form(forms, Form.CASE):
+        requirements.append(Requirement(RequirementKind.CASE, text, Status.NOT_REQUIRED, case_lines))
+    elif any(line.dlc == dlc for line in case_lines):
+        requirements.append(Requirement(RequirementKind.CASE, text, Status.OK, case_lines))
+    elif len(case_lines) > 0:
+        requirements.append(Requirement(RequirementKind.CASE, text, Status.OTHER_DLC, case_lines))
     else:
-        status = Status.MISSING
+        requirements.append(Requirement(RequirementKind.CASE, text, Status.MISSING, case_lines))
 
-    return Requirement(kind, text, required, status, lines)
+    if not has_form(forms, Form.PLURAL):
+        requirements.append(Requirement(RequirementKind.PLURAL, text, Status.NOT_REQUIRED, plural_lines))
+    elif any(line.dlc == dlc for line in plural_lines):
+        requirements.append(Requirement(RequirementKind.PLURAL, text, Status.OK, plural_lines))
+    elif len(plural_lines) > 0:
+        requirements.append(Requirement(RequirementKind.PLURAL, text, Status.OTHER_DLC, plural_lines))
+    else:
+        requirements.append(Requirement(RequirementKind.PLURAL, text, Status.MISSING, plural_lines))
 
+    if not has_form(forms, Form.PLURAL_CASE):
+        requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.NOT_REQUIRED))
+    else:
+        plural_text = wordinfo.find_plural_form(text, dlc)
+        """The plural form must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
+        if plural_text is None:
+            requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.PENDING))
+        else:
+            case_lines_for_plural = wordinfo.find_lines(Table.CASE, plural_text)
+
+            if not has_form(forms, Form.CASE):
+                requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.NOT_REQUIRED, case_lines_for_plural))
+            elif any(line.dlc == dlc for line in case_lines_for_plural):
+                requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.OK, case_lines_for_plural))
+            elif len(case_lines_for_plural) > 0:
+                requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.OTHER_DLC, case_lines_for_plural))
+            else:
+                requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.MISSING, case_lines_for_plural))
+                
+    return requirements
 
 # ---------------------------------------------------------------------------
 # Needs
