@@ -30,6 +30,6 @@
 collection        required group          actual group(s)      status
 
 Case.txt            ThingDef               Keyed, ThingDef     OK
-Plural.txt          ThingDef                    None         NEEDS ACTION
+Plural.txt          ThingDef                    None         MISSING
 ```
 

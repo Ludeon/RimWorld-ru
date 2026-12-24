@@ -75,7 +75,7 @@ docs/agents/wordinfo.md    ← документ для агентов (сцен�
 
 - `detect_issues(wordinfo_db, needs_db, dlc, table)` — CI-проверка одной таблицы одного DLC;
 - `locate_entity(path, line)` — по файлу и строке вернуть `LocatedEntity(dlc, block, tag, value)`;
-- `requirements_for(dlc, block, tag, value)` — какие коллекции требуют сущность и чем она уже покрыта.
+- `requirements_for(located_entity)` — какие коллекции требуют сущность и чем она уже покрыта.
 
 `get_dlc_and_block`, `find_element_at_line`, `TopLevelLineRanges` (expat для номеров строк) —
 реализованы.
@@ -112,16 +112,18 @@ CI-вывод по замыслу не менялся; байтовое срав
 
 ### Этап 2. `wordinfo.py status` — отчёт (сценарии 1 и 3)
 
-Ядро (`requirements_for`, `locate_entity`) уже есть. Осталось:
-- CLI `tools/wordinfo.py` с подкомандой `status <file> <line>` и `status --dlc … --group … --tag … --value "…"`.
-- Вывод — таблица из постановки, плюс строка для формы мн. ч. в `Case`:
+Ядро (`requirements_for(LocatedEntity)`, `locate_entity`) уже есть. Осталось:
+- CLI `tools/wordinfo.py` с подкомандой `status <file> <line>` и `status --dlc … --block … --tag … --value "…"`.
+- Вывод — таблица из постановки, плюс строка для формы мн. ч. в `Case`; в колонке `status` — значения енама `Status` (`OK`/`MISSING`/`OTHER_DLC`/`PENDING`/`NOT_REQUIRED`/`NOT_ENTITY`), пустые `actual group(s)` — `—`:
   ```
   collection          required group   actual group(s)    status
   Case.txt            ThingDef         Keyed, ThingDef    OK
-  Plural.txt          ThingDef         None               NEEDS ACTION
-  Case.txt (мн. ч.)   ThingDef         None               NEEDS ACTION
+  Plural.txt          ThingDef         —                  MISSING
+  Case.txt (мн. ч.)   ThingDef         —                  MISSING
   ```
-- `--json` — тот же результат структурой.
+- Строка-список `<li>` (`value == None`) → статус `NOT_ENTITY`.
+- `--json` — массив объектов `{collection, kind, required_group, actual_groups, status, text}`, где `status` — имя енама `Status`, `actual_groups` — список строк.
+- `status` — отчёт, всегда код выхода 0; ошибки (файл не из репозитория, XML не разобран) — сообщением в stderr.
 
 ### Этап 3. Детерминированное склонение `wordinfo_inflect.py`
 
