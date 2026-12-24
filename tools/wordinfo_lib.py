@@ -123,27 +123,57 @@ class XmlEntity:
     forms: Form
 
 
-class WordInfo:
+class NeedsDB:
     """Lines and needs of all DLCs with indexes for the lookups."""
 
-    def __init__(self, lines: list[Line], xml_entities: list[XmlEntity]):
-        self.lines: list[Line] = lines
-        self.lines_by_key: dict[Table, dict[str, list[Line]]] = {Table.CASE: {}, Table.PLURAL: {}}
-        for line in lines:
-            self.lines_by_key[line.table].setdefault(line.key, []).append(line)
-
+    def __init__(self, xml_entities: list[XmlEntity], wordinfo_db: WordInfoDB):
         # Needs come after the lines: plural forms of the needs are looked up in Plural lines
-        self.needs: list[Need] = build_needs(xml_entities, self)
+
+        """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
+        the missing Plural line is reported by the Plural check."""
+        needs_list: list[Need] = []
+        for entity in xml_entities:
+            if has_form(entity.forms, Form.CASE):
+                needs_list.append(Need(entity.dlc, Table.CASE, entity.block, entity.value))
+            if has_form(entity.forms, Form.PLURAL):
+                needs_list.append(Need(entity.dlc, Table.PLURAL, entity.block, entity.value))
+            if has_form(entity.forms, Form.PLURAL_CASE):
+                plural_form = wordinfo_db.do_lookup(Table.PLURAL, entity.dlc, entity.value, 1)
+                if plural_form is not None:
+                    needs_list.append(Need(entity.dlc, Table.CASE, entity.block, plural_form))
+
+        # Distinct
+        self.needs: list[Need] = []
+        seen: set[Need] = set()
+        for need in needs_list:
+            if need not in seen:
+                seen.add(need)
+                self.needs.append(need)
+
         self.needs_by_candidate: dict[Table, dict[str, list[Need]]] = {Table.CASE: {}, Table.PLURAL: {}}
         for need in self.needs:
             for candidate in get_lookup_candidates(need.text):
                 self.needs_by_candidate[need.table].setdefault(candidate, []).append(need)
 
-    def find_lines(self, table: Table, text: str) -> list[Line]:
+    def find_needs(self, table: Table, key: str) -> list[Need]:
+        """Needs covered by a line with the key."""
+        return list(self.needs_by_candidate[table].get(key, []))
+
+
+class WordInfoDB:
+    """Lines and needs of all DLCs with indexes for the lookups."""
+
+    def __init__(self, lines: list[Line]):
+        self.lines: list[Line] = lines
+        self.lines_by_key: dict[Table, dict[str, list[Line]]] = {Table.CASE: {}, Table.PLURAL: {}}
+        for line in lines:
+            self.lines_by_key[line.table].setdefault(line.key, []).append(line)
+
+    def find_lines(self, table: Table, key: str) -> list[Line]:
         """Lines covering the text: in every block the line with the longest matching key."""
         lines_for_text: list[Line] = []
         seen_blocks: set[tuple[str, str]] = set()
-        for candidate in get_lookup_candidates(text):
+        for candidate in get_lookup_candidates(key):
             for line_for_candidate in self.lines_by_key[table].get(candidate, []):
                 block_id = (line_for_candidate.dlc, line_for_candidate.block)
                 if block_id not in seen_blocks:
@@ -151,10 +181,6 @@ class WordInfo:
                     lines_for_text.append(line_for_candidate)
         lines_for_text.sort(key=lambda line: (DLC_DIR_NAMES.index(line.dlc), line.line_no))
         return lines_for_text
-
-    def find_needs(self, table: Table, key: str) -> list[Need]:
-        """Needs covered by a line with the key."""
-        return list(self.needs_by_candidate[table].get(key, []))
 
     def do_lookup(self, table: Table, dlc: str, key: str, form: int) -> str | None:
         """Looks up the specified form of the longest matching key + the rest of the text.
@@ -174,30 +200,35 @@ class WordInfo:
 # Public API
 # ---------------------------------------------------------------------------
 
-def load_wordinfo() -> WordInfo:
+def load_wordinfo() -> WordInfoDB:
     lines: list[Line] = []
-    xml_entities: list[XmlEntity] = []
     for dlc in DLC_DIR_NAMES:
         lines.extend(read_dictionary_lines(dlc, Table.CASE))
         lines.extend(read_dictionary_lines(dlc, Table.PLURAL))
+    return WordInfoDB(lines)
+
+
+def load_needs(wordinfo_db: WordInfoDB) -> NeedsDB:
+    xml_entities: list[XmlEntity] = []
+    for dlc in DLC_DIR_NAMES:
         xml_entities.extend(read_xml_entities(dlc))
-    return WordInfo(lines, xml_entities)
+    return NeedsDB(xml_entities, wordinfo_db)
 
 
-def detect_issues(wordinfo: WordInfo, dlc: str, table: Table) -> list[Issue]:
+def detect_issues(wordinfo_db: WordInfoDB, needs_db: NeedsDB, dlc: str, table: Table) -> list[Issue]:
     """CI check of one table of one DLC: every line covers a need of its block, every need is covered once."""
     issues: list[Issue] = []
 
     seen_lines: set[tuple[str, str]] = set()
-    for line in wordinfo.lines:
+    for line in wordinfo_db.lines:
         if line.dlc != dlc or line.table != table or (line.block, line.key) in seen_lines:
             continue
         seen_lines.add((line.block, line.key))
-        add_issue(issues, check_line(wordinfo, line))
+        add_issue(issues, check_line(needs_db, line))
 
-    for need in wordinfo.needs:
+    for need in needs_db.needs:
         if need.dlc == dlc and need.table == table:
-            add_issue(issues, check_need(wordinfo, need))
+            add_issue(issues, check_need(wordinfo_db, needs_db, need))
 
     return issues
 
@@ -213,9 +244,9 @@ def locate_entity(path: str, line: int) -> LocatedEntity:
 # CI checks
 # ---------------------------------------------------------------------------
 
-def check_line(wordinfo: WordInfo, line: Line) -> Issue | None:
+def check_line(needs_db: NeedsDB, line: Line) -> Issue | None:
     """A line must cover some need of its own block and DLC."""
-    needs = wordinfo.find_needs(line.table, line.key)
+    needs = needs_db.find_needs(line.table, line.key)
     own_needs = [need for need in needs if need.dlc == line.dlc]
     other_dlc_needs = [need for need in needs if need.dlc != line.dlc]
     if any(need.block == line.block for need in own_needs):
@@ -231,9 +262,9 @@ def check_line(wordinfo: WordInfo, line: Line) -> Issue | None:
     return Issue(Severity.ERROR, line.block, line.key, f"{prefix} does not match any required entity")
 
 
-def check_need(wordinfo: WordInfo, need: Need) -> Issue | None:
+def check_need(wordinfo_db: WordInfoDB, needs_db: NeedsDB, need: Need) -> Issue | None:
     """A need must be covered by exactly one line of its own DLC."""
-    lines = wordinfo.find_lines(need.table, need.text)
+    lines = wordinfo_db.find_lines(need.table, need.text)
     own_lines = [line for line in lines if line.dlc == need.dlc]
     other_dlc_lines = [line for line in lines if line.dlc != need.dlc]
 
@@ -246,14 +277,14 @@ def check_need(wordinfo: WordInfo, need: Need) -> Issue | None:
     if len(other_dlc_lines) == 0:
         return Issue(Severity.ERROR, need.block, need.text, f"{prefix} has no actual matches in {need.table}")
     # Otherwise the "wrong DLC" warning is already reported for a line in the other DLC
-    if all(is_needed_in_own_dlc(wordinfo, line) for line in other_dlc_lines):
+    if all(is_needed_in_own_dlc(needs_db, line) for line in other_dlc_lines):
         return Issue(Severity.WARNING, need.block, need.text,
                      f"{prefix} has actual matches in {need.table} of other DLC(s) only: {format_items(other_dlc_lines, True)}")
     return None
 
 
-def is_needed_in_own_dlc(wordinfo: WordInfo, line: Line) -> bool:
-    return any(need.dlc == line.dlc for need in wordinfo.find_needs(line.table, line.key))
+def is_needed_in_own_dlc(needs_db: NeedsDB, line: Line) -> bool:
+    return any(need.dlc == line.dlc for need in needs_db.find_needs(line.table, line.key))
 
 
 def format_items(items: list[Line] | list[Need], include_dlc: bool) -> str:
@@ -274,19 +305,19 @@ def add_issue(issues: list[Issue], issue: Issue | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo: WordInfo | None = None) -> list[Requirement]:
+def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: WordInfoDB | None = None) -> list[Requirement]:
     """Public method to output requirements for specific XML line"""
 
-    if wordinfo is None:
-        wordinfo = load_wordinfo()
+    if wordinfo_db is None:
+        wordinfo_db = load_wordinfo()
 
     text = normalize_entity(value)
     forms = get_entity_forms(block, tag)
 
     requirements: list[Requirement] = []
 
-    case_lines = wordinfo.find_lines(Table.CASE, text)
-    plural_lines = wordinfo.find_lines(Table.PLURAL, text)
+    case_lines = wordinfo_db.find_lines(Table.CASE, text)
+    plural_lines = wordinfo_db.find_lines(Table.PLURAL, text)
 
     if not has_form(forms, Form.CASE):
         requirements.append(Requirement(RequirementKind.CASE, text, Status.NOT_REQUIRED, case_lines))
@@ -309,12 +340,12 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo: WordI
     if not has_form(forms, Form.PLURAL_CASE):
         requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.NOT_REQUIRED))
     else:
-        plural_text = wordinfo.do_lookup(Table.PLURAL, dlc, text, 1)
+        plural_text = wordinfo_db.do_lookup(Table.PLURAL, dlc, text, 1)
         """The plural form must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
         if plural_text is None:
             requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.PENDING))
         else:
-            case_lines_for_plural = wordinfo.find_lines(Table.CASE, plural_text)
+            case_lines_for_plural = wordinfo_db.find_lines(Table.CASE, plural_text)
 
             if not has_form(forms, Form.CASE):
                 requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.NOT_REQUIRED, case_lines_for_plural))
@@ -330,28 +361,6 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo: WordI
 # ---------------------------------------------------------------------------
 # Needs
 # ---------------------------------------------------------------------------
-
-def build_needs(xml_entities: list[XmlEntity], wordInfo: WordInfo) -> list[Need]:
-    """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
-    the missing Plural line is reported by the Plural check."""
-    needs: list[Need] = []
-    for entity in xml_entities:
-        if has_form(entity.forms, Form.CASE):
-            needs.append(Need(entity.dlc, Table.CASE, entity.block, entity.value))
-        if has_form(entity.forms, Form.PLURAL):
-            needs.append(Need(entity.dlc, Table.PLURAL, entity.block, entity.value))
-        if has_form(entity.forms, Form.PLURAL_CASE):
-            plural_form = wordInfo.do_lookup(Table.PLURAL, entity.dlc, entity.value, 1)
-            if plural_form is not None:
-                needs.append(Need(entity.dlc, Table.CASE, entity.block, plural_form))
-
-    needsDistinct: list[Need] = []
-    seen: set[Need] = set()
-    for need in needs:
-        if need not in seen:
-            seen.add(need)
-            needsDistinct.append(need)
-    return needsDistinct
 
 
 def get_lookup_candidates(text: str) -> list[str]:
