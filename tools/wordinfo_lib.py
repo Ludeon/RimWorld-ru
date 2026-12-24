@@ -293,14 +293,17 @@ def add_issue(issues: list[Issue], issue: Issue | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: WordInfoDB | None = None) -> list[Requirement]:
+def requirements_for(locatedEntity: LocatedEntity, wordinfo_db: WordInfoDB | None = None) -> list[Requirement]:
     """Public method to output requirements for specific XML line"""
+
+    if locatedEntity.value is None:
+        return [Requirement(kind=RequirementKind.NONE, text=None, status=Status.NOT_ENTITY)]
 
     if wordinfo_db is None:
         wordinfo_db = WordInfoDB()
 
-    text = normalize_entity(value)
-    forms = get_entity_forms(block, tag)
+    text = normalize_entity(locatedEntity.value)
+    forms = get_entity_forms(locatedEntity.block, locatedEntity.tag)
 
     requirements: list[Requirement] = []
 
@@ -309,7 +312,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: Wo
 
     if not has_form(forms, Form.CASE):
         requirements.append(Requirement(RequirementKind.CASE, text, Status.NOT_REQUIRED, case_lines))
-    elif any(line.dlc == dlc for line in case_lines):
+    elif any(line.dlc == locatedEntity.dlc for line in case_lines):
         requirements.append(Requirement(RequirementKind.CASE, text, Status.OK, case_lines))
     elif len(case_lines) > 0:
         requirements.append(Requirement(RequirementKind.CASE, text, Status.OTHER_DLC, case_lines))
@@ -318,7 +321,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: Wo
 
     if not has_form(forms, Form.PLURAL):
         requirements.append(Requirement(RequirementKind.PLURAL, text, Status.NOT_REQUIRED, plural_lines))
-    elif any(line.dlc == dlc for line in plural_lines):
+    elif any(line.dlc == locatedEntity.dlc for line in plural_lines):
         requirements.append(Requirement(RequirementKind.PLURAL, text, Status.OK, plural_lines))
     elif len(plural_lines) > 0:
         requirements.append(Requirement(RequirementKind.PLURAL, text, Status.OTHER_DLC, plural_lines))
@@ -328,7 +331,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: Wo
     if not has_form(forms, Form.PLURAL_CASE):
         requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.NOT_REQUIRED))
     else:
-        plural_text = wordinfo_db.do_lookup(Table.PLURAL, dlc, text, 1)
+        plural_text = wordinfo_db.do_lookup(Table.PLURAL, locatedEntity.dlc, text, 1)
         """The plural form must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
         if plural_text is None:
             requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.PENDING))
@@ -337,7 +340,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: Wo
 
             if not has_form(forms, Form.CASE):
                 requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.NOT_REQUIRED, case_lines_for_plural))
-            elif any(line.dlc == dlc for line in case_lines_for_plural):
+            elif any(line.dlc == locatedEntity.dlc for line in case_lines_for_plural):
                 requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.OK, case_lines_for_plural))
             elif len(case_lines_for_plural) > 0:
                 requirements.append(Requirement(RequirementKind.CASE_PLURAL, plural_text, Status.OTHER_DLC, case_lines_for_plural))
