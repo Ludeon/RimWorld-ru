@@ -126,8 +126,11 @@ class XmlEntity:
 class NeedsDB:
     """Lines and needs of all DLCs with indexes for the lookups."""
 
-    def __init__(self, xml_entities: list[XmlEntity], wordinfo_db: WordInfoDB):
-        # Needs come after the lines: plural forms of the needs are looked up in Plural lines
+    def __init__(self, wordinfo_db: WordInfoDB):
+
+        xml_entities: list[XmlEntity] = []
+        for dlc in DLC_DIR_NAMES:
+            xml_entities.extend(read_xml_entities(dlc))
 
         """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
         the missing Plural line is reported by the Plural check."""
@@ -163,10 +166,14 @@ class NeedsDB:
 class WordInfoDB:
     """Lines and needs of all DLCs with indexes for the lookups."""
 
-    def __init__(self, lines: list[Line]):
-        self.lines: list[Line] = lines
+    def __init__(self):
+        self.lines: list[Line] = []
+        for dlc in DLC_DIR_NAMES:
+            self.lines.extend(read_dictionary_lines(dlc, Table.CASE))
+            self.lines.extend(read_dictionary_lines(dlc, Table.PLURAL))
+
         self.lines_by_key: dict[Table, dict[str, list[Line]]] = {Table.CASE: {}, Table.PLURAL: {}}
-        for line in lines:
+        for line in self.lines:
             self.lines_by_key[line.table].setdefault(line.key, []).append(line)
 
     def find_lines(self, table: Table, key: str) -> list[Line]:
@@ -199,20 +206,6 @@ class WordInfoDB:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
-
-def load_wordinfo() -> WordInfoDB:
-    lines: list[Line] = []
-    for dlc in DLC_DIR_NAMES:
-        lines.extend(read_dictionary_lines(dlc, Table.CASE))
-        lines.extend(read_dictionary_lines(dlc, Table.PLURAL))
-    return WordInfoDB(lines)
-
-
-def load_needs(wordinfo_db: WordInfoDB) -> NeedsDB:
-    xml_entities: list[XmlEntity] = []
-    for dlc in DLC_DIR_NAMES:
-        xml_entities.extend(read_xml_entities(dlc))
-    return NeedsDB(xml_entities, wordinfo_db)
 
 
 def detect_issues(wordinfo_db: WordInfoDB, needs_db: NeedsDB, dlc: str, table: Table) -> list[Issue]:
@@ -309,7 +302,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo_db: Wo
     """Public method to output requirements for specific XML line"""
 
     if wordinfo_db is None:
-        wordinfo_db = load_wordinfo()
+        wordinfo_db = WordInfoDB()
 
     text = normalize_entity(value)
     forms = get_entity_forms(block, tag)

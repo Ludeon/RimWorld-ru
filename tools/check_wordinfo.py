@@ -4,11 +4,12 @@ from __future__ import annotations
 import sys
 
 from helpers import DLC_DIR_NAMES
-from wordinfo_lib import Table, Issue, Severity, detect_issues, dlc_path, load_wordinfo
+from wordinfo_lib import Table, Issue, Severity, detect_issues, dlc_path, WordInfoDB, NeedsDB
 
 
 def main() -> None:
-    wordinfo = load_wordinfo()
+    wordinfo_db = WordInfoDB()
+    needs_db = NeedsDB(wordinfo_db)
 
     has_error = False
     for dlc in DLC_DIR_NAMES:
@@ -16,7 +17,7 @@ def main() -> None:
         print(f"{dlc_path(dlc, 'WordInfo', 'Plural.txt')} vs {dlc_path(dlc, 'DefInjected')} + {dlc_path(dlc, 'Keyed')}")
 
         for table in [Table.PLURAL, Table.CASE]:
-            issues = detect_issues(wordinfo, dlc, table)
+            issues = detect_issues(wordinfo_db, needs_db, dlc, table)
             print_issues(issues)
             if any(issue.severity == Severity.ERROR for issue in issues):
                 has_error = True
