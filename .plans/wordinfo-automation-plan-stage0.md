@@ -1,6 +1,6 @@
-# WordInfo, этап 0 — сводка для следующих сессий
+﻿# WordInfo, этап 0 — сводка для следующих сессий
 
-Основной план: `merry-cuddling-lemon.md` (та же папка). Постановка: `.continue/Continue-Case.md`.
+Основной план: `wordinfo-automation-plan.md` (та же папка). Постановка: `.continue/Continue-Case.md`.
 Этап 0 = довести `tools/check_wordinfo.py` до состояния «ERROR только по реально нужным записям».
 Ветка `continue-plugin`. Последний коммит этапа: `936144e0`. На нём **2228 ERROR, 448 WARNING**
 (старт: скрипт падал из-за BOM, после фикса 2544 / 587).
