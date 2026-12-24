@@ -113,37 +113,32 @@ class LocatedEntity:
     value: str | None   # None - a list field (<li>), cannot be an entity
 
 
-@dataclass
-class XmlEntity:
-    """A translated string that needs some dictionary forms."""
-    dlc: str
-    block: str
-    tag: str
-    value: str          # normalized
-    forms: Form
-
-
 class NeedsDB:
     """Lines and needs of all DLCs with indexes for the lookups."""
 
     def __init__(self, wordinfo_db: WordInfoDB):
-
-        xml_entities: list[XmlEntity] = []
-        for dlc in DLC_DIR_NAMES:
-            xml_entities.extend(read_xml_entities(dlc))
-
         """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
         the missing Plural line is reported by the Plural check."""
         needs_list: list[Need] = []
-        for entity in xml_entities:
-            if has_form(entity.forms, Form.CASE):
-                needs_list.append(Need(entity.dlc, Table.CASE, entity.block, entity.value))
-            if has_form(entity.forms, Form.PLURAL):
-                needs_list.append(Need(entity.dlc, Table.PLURAL, entity.block, entity.value))
-            if has_form(entity.forms, Form.PLURAL_CASE):
-                plural_form = wordinfo_db.do_lookup(Table.PLURAL, entity.dlc, entity.value, 1)
-                if plural_form is not None:
-                    needs_list.append(Need(entity.dlc, Table.CASE, entity.block, plural_form))
+
+        for dlc in DLC_DIR_NAMES:
+            for block in get_rule_blocks_distinct():
+                folder = dlc_path(dlc, "Keyed") if block == KEYED_BLOCK else dlc_path(dlc, "DefInjected", block)
+                for xml_file in get_xml_file_paths(folder):
+                    for element in ET.parse(xml_file).iter():
+                        if element.text is None:
+                            continue
+                        forms = get_entity_forms(block, element.tag)
+                        if forms != Form.NONE:
+
+                            if has_form(forms, Form.CASE):
+                                needs_list.append(Need(dlc, Table.CASE, block, element.text))
+                            if has_form(forms, Form.PLURAL):
+                                needs_list.append(Need(dlc, Table.PLURAL, block, element.text))
+                            if has_form(forms, Form.PLURAL_CASE):
+                                plural_form = wordinfo_db.do_lookup(Table.PLURAL, dlc, element.text, 1)
+                                if plural_form is not None:
+                                    needs_list.append(Need(dlc, Table.CASE, block, plural_form))
 
         # Distinct
         self.needs: list[Need] = []
@@ -391,21 +386,6 @@ def read_dictionary_lines(dlc: str, table: Table) -> list[Line]:
             elif text != "":
                 forms = [form.strip() for form in text.split(";")]
                 result.append(Line(dlc, table, block, forms[0].lower(), forms, line_no))
-    return result
-
-
-def read_xml_entities(dlc: str) -> list[XmlEntity]:
-    """Elements that need some forms, from the folders that some rule refers to (each file is parsed once)."""
-    result: list[XmlEntity] = []
-    for block in get_rule_blocks_distinct():
-        folder = dlc_path(dlc, "Keyed") if block == KEYED_BLOCK else dlc_path(dlc, "DefInjected", block)
-        for xml_file in get_xml_file_paths(folder):
-            for element in ET.parse(xml_file).iter():
-                if element.text is None:
-                    continue
-                forms = get_entity_forms(block, element.tag)
-                if forms != Form.NONE:
-                    result.append(XmlEntity(dlc, block, element.tag, normalize_entity(element.text), forms))
     return result
 
 
