@@ -133,7 +133,7 @@ class WordInfo:
             self.lines_by_key[line.table].setdefault(line.key, []).append(line)
 
         # Needs come after the lines: plural forms of the needs are looked up in Plural lines
-        self.needs: list[Need] = build_needs(xml_entities, self.lines_by_key[Table.PLURAL])
+        self.needs: list[Need] = build_needs(xml_entities, self)
         self.needs_by_candidate: dict[Table, dict[str, list[Need]]] = {Table.CASE: {}, Table.PLURAL: {}}
         for need in self.needs:
             for candidate in get_lookup_candidates(need.text):
@@ -156,8 +156,18 @@ class WordInfo:
         """Needs covered by a line with the key."""
         return list(self.needs_by_candidate[table].get(key, []))
 
-    def find_plural_form(self, text: str, dlc: str) -> str | None:
-        return find_best_plural_form(self.lines_by_key[Table.PLURAL], text, dlc)
+    def do_lookup(self, table: Table, dlc: str, key: str, form: int) -> str | None:
+        """Looks up the specified form of the longest matching key + the rest of the text.
+        For the same key a line of the own DLC wins, then the DLC load order. None if no line covers the text."""
+        for candidate in get_lookup_candidates(key):
+            lines_for_candidate = self.lines_by_key[table].get(candidate, [])
+            if len(lines_for_candidate) == 0:
+                continue
+            chosen = next((line for line in lines_for_candidate if line.dlc == dlc), lines_for_candidate[0])
+            if len(chosen.forms) <= form:
+                raise WordInfoError(f"{dlc_path(chosen.dlc, 'WordInfo', f'{table.value}.txt')}:{chosen.line_no}: table line for key {key} does not contain form {form}")
+            return normalize_entity(chosen.forms[form] + key[len(candidate):])
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +309,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo: WordI
     if not has_form(forms, Form.PLURAL_CASE):
         requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.NOT_REQUIRED))
     else:
-        plural_text = wordinfo.find_plural_form(text, dlc)
+        plural_text = wordinfo.do_lookup(Table.PLURAL, dlc, text, 1)
         """The plural form must be declined. Until Plural.txt gives the plural form, the requirement is pending."""
         if plural_text is None:
             requirements.append(Requirement(RequirementKind.CASE_PLURAL, text=None, status=Status.PENDING))
@@ -321,7 +331,7 @@ def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo: WordI
 # Needs
 # ---------------------------------------------------------------------------
 
-def build_needs(xml_entities: list[XmlEntity], plural_lines_by_key: dict[str, list[Line]]) -> list[Need]:
+def build_needs(xml_entities: list[XmlEntity], wordInfo: WordInfo) -> list[Need]:
     """Needs of all entities without duplicates. A PLURAL_CASE entity without a Plural line adds no Case need:
     the missing Plural line is reported by the Plural check."""
     needs: list[Need] = []
@@ -331,7 +341,7 @@ def build_needs(xml_entities: list[XmlEntity], plural_lines_by_key: dict[str, li
         if has_form(entity.forms, Form.PLURAL):
             needs.append(Need(entity.dlc, Table.PLURAL, entity.block, entity.value))
         if has_form(entity.forms, Form.PLURAL_CASE):
-            plural_form = find_best_plural_form(plural_lines_by_key, entity.value, entity.dlc)
+            plural_form = wordInfo.do_lookup(Table.PLURAL, entity.dlc, entity.value, 1)
             if plural_form is not None:
                 needs.append(Need(entity.dlc, Table.CASE, entity.block, plural_form))
 
@@ -342,20 +352,6 @@ def build_needs(xml_entities: list[XmlEntity], plural_lines_by_key: dict[str, li
             seen.add(need)
             needsDistinct.append(need)
     return needsDistinct
-
-
-def find_best_plural_form(plural_lines_by_key: dict[str, list[Line]], text: str, dlc: str) -> str | None:
-    """What Plural lookup returns for the text: the plural form of the longest matching key + the rest of the text.
-    For the same key a line of the own DLC wins, then the DLC load order. None if no line covers the text."""
-    for candidate in get_lookup_candidates(text):
-        lines = plural_lines_by_key.get(candidate, [])
-        if len(lines) == 0:
-            continue
-        chosen = next((line for line in lines if line.dlc == dlc), lines[0])
-        if len(chosen.forms) < 2:
-            raise WordInfoError(f"{dlc_path(chosen.dlc, 'WordInfo', 'Plural.txt')}:{chosen.line_no}: в строке нет формы множественного числа")
-        return normalize_entity(chosen.forms[1] + text[len(candidate):])
-    return None
 
 
 def get_lookup_candidates(text: str) -> list[str]:
@@ -399,7 +395,7 @@ def read_dictionary_lines(dlc: str, table: Table) -> list[Line]:
 def read_xml_entities(dlc: str) -> list[XmlEntity]:
     """Elements that need some forms, from the folders that some rule refers to (each file is parsed once)."""
     result: list[XmlEntity] = []
-    for block in get_rule_blocks():
+    for block in get_rule_blocks_distinct():
         folder = dlc_path(dlc, "Keyed") if block == KEYED_BLOCK else dlc_path(dlc, "DefInjected", block)
         for xml_file in get_xml_file_paths(folder):
             for element in ET.parse(xml_file).iter():
@@ -424,7 +420,7 @@ def has_form(forms: Form, form: Form) -> bool:
     return (forms & form) == form
 
 
-def get_rule_blocks() -> list[str]:
+def get_rule_blocks_distinct() -> list[str]:
     result: list[str] = []
     for rule in ENTITY_RULES:
         if rule.block not in result:
