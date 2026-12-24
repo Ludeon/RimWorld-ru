@@ -57,6 +57,36 @@ class Line:
         return self.key
 
 
+class Severity(Enum):
+    ERROR = 0
+    WARNING = 1
+    INFO = 2
+
+
+@dataclass
+class Issue:
+    severity: Severity
+    block: str
+    entity: str
+    message: str
+
+
+class Status(Enum):
+    NOT_REQUIRED = "NOT_REQUIRED"
+    OK = "OK"                   # covered in its own DLC
+    OTHER_DLC = "OTHER_DLC"     # covered in other DLCs only (CI WARNING)
+    MISSING = "MISSING"         # not covered (CI ERROR)
+    PENDING = "PENDING"         # the plural form is unknown until there is a Plural line
+    NOT_ENTITY = "NOT_ENTITY"   # a list field (<li>)
+
+
+class RequirementKind(Enum):
+    NONE = "—"
+    CASE = "Case"
+    PLURAL = "Plural"
+    CASE_PLURAL = "Case(Plural)"
+
+
 @dataclass(frozen=True)
 class Need:
     """A text that must be covered by a line of the table in the DLC. Compared by value (can be put into a set)."""
@@ -64,6 +94,23 @@ class Need:
     table: Table
     block: str          # def type or KEYED_BLOCK of the source XML
     text: str
+
+
+@dataclass
+class Requirement:
+    """Output class for a tool"""
+    kind: RequirementKind
+    text: str | None
+    status: Status
+    lines: list[Line] = field(default_factory=list[Line])
+
+
+@dataclass
+class LocatedEntity:
+    dlc: str
+    block: str          # def type or KEYED_BLOCK
+    tag: str
+    value: str | None   # None - a list field (<li>), cannot be an entity
 
 
 @dataclass
@@ -112,54 +159,6 @@ class WordInfo:
     def find_plural_form(self, text: str, dlc: str) -> str | None:
         return find_best_plural_form(self.lines_by_key[Table.PLURAL], text, dlc)
 
-class Severity(Enum):
-    ERROR = 0
-    WARNING = 1
-    INFO = 2
-
-
-@dataclass
-class Issue:
-    severity: Severity
-    block: str
-    entity: str
-    message: str
-
-
-class Status(Enum):
-    NOT_REQUIRED = "NOT_REQUIRED"
-    OK = "OK"                   # covered in its own DLC
-    OTHER_DLC = "OTHER_DLC"     # covered in other DLCs only (CI WARNING)
-    MISSING = "MISSING"         # not covered (CI ERROR)
-    PENDING = "PENDING"         # the plural form is unknown until there is a Plural line
-    NOT_ENTITY = "NOT_ENTITY"   # a list field (<li>)
-
-
-class RequirementKind(Enum):
-    NONE = "—"
-    CASE = "Case"
-    PLURAL = "Plural"
-    CASE_PLURAL = "Case(Plural)"
-
-
-@dataclass
-class Requirement:
-    """Output class for a tool"""
-    kind: RequirementKind
-    text: str | None
-    status: Status
-    lines: list[Line] = field(default_factory=list[Line])
-
-
-@dataclass
-class LocatedEntity:
-    dlc: str
-    block: str          # def type or KEYED_BLOCK
-    tag: str
-    value: str | None   # None - a list field (<li>), cannot be an entity
-    file: str           # path relative to the repository root
-    line: int
-
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -197,7 +196,7 @@ def locate_entity(path: str, line: int) -> LocatedEntity:
     rel_path = get_repo_relative_path(path)
     dlc, block = get_dlc_and_block(rel_path)
     tag, value = find_element_at_line(REPO_ROOT / rel_path, line)
-    return LocatedEntity(dlc, block, tag, value, rel_path, line)
+    return LocatedEntity(dlc, block, tag, value)
 
 
 # ---------------------------------------------------------------------------
@@ -265,10 +264,8 @@ def add_issue(issues: list[Issue], issue: Issue | None) -> None:
 # ---------------------------------------------------------------------------
 
 
-def requirements_for(dlc: str, block: str, tag: str, value: str | None, wordinfo: WordInfo | None = None) -> list[Requirement]:
+def requirements_for(dlc: str, block: str, tag: str, value: str, wordinfo: WordInfo | None = None) -> list[Requirement]:
     """Public method to output requirements for specific XML line"""
-    if value is None:
-        return [Requirement(kind=RequirementKind.NONE, text=None, status=Status.NOT_ENTITY)]
 
     if wordinfo is None:
         wordinfo = load_wordinfo()
